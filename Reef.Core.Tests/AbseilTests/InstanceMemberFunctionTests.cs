@@ -128,6 +128,334 @@ public class InstanceMemberFunctionTests(ITestOutputHelper testOutputHelper) : T
         return new()
         {
             {
+                "assign this to unboxed variable in self constrained method",
+                """
+                class MyClass {
+                    pub fn some_fn() where Self: boxed {
+                        var x: unboxed MyClass = this;
+                    }
+                }
+                """,
+                LoweredProgram(ModuleId,
+                    types: [
+                        DataType(ModuleId, "MyClass", variants: [Variant("_classVariant")])
+                    ],
+                    methods: [
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn"),
+                            "MyClass__some_fn",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [],
+                                    new MethodCall(new LoweredFunctionReference(
+                                        DefId.Unbox,
+                                        [
+                                            new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))),
+                                            ConcreteTypeReference("MyClass", ModuleId)
+                                        ]),
+                                        [new Copy(Param0)],
+                                        Local0,
+                                        BB1)),
+                                new BasicBlock(BB1, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [new MethodLocal("_local0", "x", ConcreteTypeReference("MyClass", ModuleId))],
+                            parameters: [("this", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))))]),
+                    ])
+            },
+            {
+                "assign this to unboxed variable",
+                """
+                class MyClass {
+                    pub fn some_fn() {
+                        var x: unboxed MyClass = this;
+                    }
+                }
+                """,
+                LoweredProgram(ModuleId,
+                    types: [
+                        DataType(ModuleId, "MyClass", variants: [Variant("_classVariant")])
+                    ],
+                    methods: [
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn__boxed"),
+                            "MyClass__some_fn__boxed",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [],
+                                    new MethodCall(new LoweredFunctionReference(
+                                        DefId.Unbox,
+                                        [
+                                            new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))),
+                                            ConcreteTypeReference("MyClass", ModuleId)
+                                        ]),
+                                        [new Copy(Param0)],
+                                        Local0,
+                                        BB1)),
+                                new BasicBlock(BB1, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [new MethodLocal("_local0", "x", ConcreteTypeReference("MyClass", ModuleId))],
+                            parameters: [("this", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))))]),
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn__unboxed"),
+                            "MyClass__some_fn__unboxed",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [new Assign(Local0, new Use(new Copy(new Deref(Param0))))],
+                                    new GoTo(BB1)),
+                                new BasicBlock(BB1, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [new MethodLocal("_local0", "x", ConcreteTypeReference("MyClass", ModuleId))],
+                            parameters: [("this", new LoweredEphemeralPointer(ConcreteTypeReference("MyClass", ModuleId)))]),
+                    ])
+            },
+            {
+                "assign this to boxed variable in self constrained method",
+                """
+                class MyClass {
+                    pub fn some_fn() where Self: unboxed {
+                        var x: boxed MyClass = this;
+                    }
+                }
+                """,
+                LoweredProgram(ModuleId,
+                    types: [
+                        DataType(ModuleId, "MyClass", variants: [Variant("_classVariant")])
+                    ],
+                    methods: [
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn"),
+                            "MyClass__some_fn",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [],
+                                    new MethodCall(new LoweredFunctionReference(
+                                        DefId.Box,
+                                        [
+                                            ConcreteTypeReference("MyClass", ModuleId),
+                                            new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))),
+                                        ]),
+                                        [new Copy(new Deref(Param0))],
+                                        Local0,
+                                        BB1)),
+                                new BasicBlock(BB1, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [new MethodLocal("_local0", "x", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))))],
+                            parameters: [("this", new LoweredEphemeralPointer(ConcreteTypeReference("MyClass", ModuleId)))]),
+                    ])
+            },
+            {
+                "assign this to boxed variable",
+                """
+                class MyClass {
+                    pub fn some_fn() {
+                        var x: boxed MyClass = this;
+                    }
+                }
+                """,
+                LoweredProgram(ModuleId,
+                    types: [
+                        DataType(ModuleId, "MyClass", variants: [Variant("_classVariant")])
+                    ],
+                    methods: [
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn__boxed"),
+                            "MyClass__some_fn__boxed",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [new Assign(Local0, new Use(new Copy(Param0)))],
+                                    new GoTo(BB1)),
+                                new BasicBlock(BB1, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [new MethodLocal("_local0", "x", new LoweredPointer(ConcreteTypeReference("MyClass", ModuleId)))],
+                            parameters: [("this", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))))]),
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn__unboxed"),
+                            "MyClass__some_fn__unboxed",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [],
+                                    new MethodCall(new LoweredFunctionReference(
+                                        DefId.Box,
+                                        [
+                                            ConcreteTypeReference("MyClass", ModuleId),
+                                            new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))),
+                                        ]),
+                                        [new Copy(new Deref(Param0))],
+                                        Local0,
+                                        BB1)),
+                                new BasicBlock(BB1, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [new MethodLocal("_local0", "x", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))))],
+                            parameters: [("this", new LoweredEphemeralPointer(ConcreteTypeReference("MyClass", ModuleId)))]),
+                    ])
+            },
+            {
+                "assign this to boxed variable through other variable",
+                """
+                class MyClass {
+                    pub fn some_fn() {
+                        var x = this;
+                        var y: boxed MyClass = x;
+                        var z: boxed MyClass = this;
+                    }
+                }
+                """,
+                LoweredProgram(ModuleId,
+                    types: [
+                        DataType(ModuleId, "MyClass", variants: [Variant("_classVariant")])
+                    ],
+                    methods: [
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn__boxed"),
+                            "MyClass__some_fn__boxed",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [
+                                        new Assign(Local0, new Use(new Copy(Param0))),
+                                        new Assign(Local1, new Use(new Copy(Local0))),
+                                        new Assign(Local2, new Use(new Copy(Param0)))
+                                    ],
+                                    new GoTo(BB1)),
+                                new BasicBlock(BB1, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [
+                                new MethodLocal("_local0", "x", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId)))),
+                                new MethodLocal("_local1", "y", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId)))),
+                                new MethodLocal("_local2", "z", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId)))),
+                            ],
+                            parameters: [("this", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))))]),
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn__unboxed"),
+                            "MyClass__some_fn__unboxed",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [
+                                        new Assign(Local0, new Use(new Copy(new Deref(Param0))))
+                                    ],
+                                    new MethodCall(new LoweredFunctionReference(
+                                        DefId.Box,
+                                        [
+                                            ConcreteTypeReference("MyClass", ModuleId),
+                                            new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))),
+                                        ]),
+                                        [new Copy(Local0)],
+                                        Local1,
+                                        BB1)),
+                                new BasicBlock(
+                                    BB1, [],
+                                    new MethodCall(new LoweredFunctionReference(
+                                        DefId.Box,
+                                        [
+                                            ConcreteTypeReference("MyClass", ModuleId),
+                                            new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))),
+                                        ]),
+                                        [new Copy(new Deref(Param0))],
+                                        Local2,
+                                        BB2)),
+                                new BasicBlock(BB3, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [
+                                new MethodLocal("_local0", "x", ConcreteTypeReference("MyClass", ModuleId)),
+                                new MethodLocal("_local1", "y", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId)))),
+                                new MethodLocal("_local2", "z", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId)))),
+                            ],
+                            parameters: [("this", new LoweredEphemeralPointer(ConcreteTypeReference("MyClass", ModuleId)))]),
+                    ])
+            },
+            {
+                "assign this to unboxed variable through other variable",
+                """
+                class MyClass {
+                    pub fn some_fn() {
+                        var x = this;
+                        var y: unboxed MyClass = x;
+                        var z: unboxed MyClass = this;
+                    }
+                }
+                """,
+                LoweredProgram(ModuleId,
+                    types: [
+                        DataType(ModuleId, "MyClass", variants: [Variant("_classVariant")])
+                    ],
+                    methods: [
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn__boxed"),
+                            "MyClass__some_fn__boxed",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [
+                                        new Assign(Local0, new Use(new Copy(Param0)))
+                                    ],
+                                    new MethodCall(new LoweredFunctionReference(
+                                        DefId.Unbox,
+                                        [
+                                            new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))),
+                                            ConcreteTypeReference("MyClass", ModuleId),
+                                        ]),
+                                        [new Copy(Local0)],
+                                        Local1,
+                                        BB1)),
+                                new BasicBlock(
+                                    BB1, [],
+                                    new MethodCall(new LoweredFunctionReference(
+                                        DefId.Unbox,
+                                        [
+                                            new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))),
+                                            ConcreteTypeReference("MyClass", ModuleId),
+                                        ]),
+                                        [new Copy(Param0)],
+                                        Local2,
+                                        BB2)),
+                                new BasicBlock(BB3, [], new Return())
+                            ],
+                            Unit,
+                            locals: [
+                                new MethodLocal("_local0", "x", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId)))),
+                                new MethodLocal("_local1", "y", ConcreteTypeReference("MyClass", ModuleId)),
+                                new MethodLocal("_local2", "z", ConcreteTypeReference("MyClass", ModuleId)),
+                            ],
+                            parameters: [("this", new LoweredPointer(BoxedValue(ConcreteTypeReference("MyClass", ModuleId))))]),
+                        Method(
+                            new DefId(ModuleId, $"{ModuleId}:::MyClass__some_fn__unboxed"),
+                            "MyClass__some_fn__unboxed",
+                            [
+                                new BasicBlock(
+                                    BB0,
+                                    [
+                                        new Assign(Local0, new Use(new Copy(new Deref(Param0)))),
+                                        new Assign(Local1, new Use(new Copy(Local0))),
+                                        new Assign(Local2, new Use(new Copy(new Deref(Param0))))
+                                    ],
+                                    new GoTo(BB1)),
+                                new BasicBlock(BB1, [], new Return()),
+                            ],
+                            Unit,
+                            locals: [
+                                new MethodLocal("_local0", "x", ConcreteTypeReference("MyClass", ModuleId)),
+                                new MethodLocal("_local1", "y", ConcreteTypeReference("MyClass", ModuleId)),
+                                new MethodLocal("_local2", "z", ConcreteTypeReference("MyClass", ModuleId)),
+                            ],
+                            parameters: [("this", new LoweredEphemeralPointer(ConcreteTypeReference("MyClass", ModuleId)))])
+                    ])
+            },
+            {
                 "instance class function",
                 """
                 class MyClass{
