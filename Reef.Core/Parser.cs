@@ -1473,7 +1473,7 @@ public sealed class Parser : IDisposable
         var scope = GetScope(TokenType.RightBrace, [Scope.ScopeType.Expression, Scope.ScopeType.Function, Scope.ScopeType.ModuleImport]);
 
         return new LangFunction(accessModifier, staticModifier, mutabilityModifier, nameToken, typeParameters, parameterList, returnType,
-            returnMutModifier, new Block(scope.Expressions, scope.Functions, scope.ModuleImports), externModifier, constraints, attributes);
+            returnMutModifier, new Block([.. scope.Expressions.Select(x => new ExpressionValue(x))], scope.Functions, scope.ModuleImports), externModifier, constraints, attributes);
     }
 
     private ITypeIdentifier? TryGetTypeIdentifier(Token? boxingSpecifier = null)
@@ -1856,7 +1856,7 @@ public sealed class Parser : IDisposable
         var end = Current.SourceSpan;
         if (!ExpectNextExpression(out var index))
         {
-            return new IndexExpression(collection, null,
+            return new IndexExpression(new ExpressionValue(collection), null,
                 collection.SourceRange with { End = end });
         }
 
@@ -1869,8 +1869,8 @@ public sealed class Parser : IDisposable
         }
 
         return new IndexExpression(
-            collection,
-            index,
+            new ExpressionValue(collection),
+            new ExpressionValue(index),
             collection.SourceRange with { End = end });
     }
 
@@ -1930,7 +1930,7 @@ public sealed class Parser : IDisposable
                     MoveNext();
 
                     return new CollectionExpression(
-                        [firstElement],
+                        [new ExpressionValue(firstElement)],
                         boxingSpecifier,
                         new SourceRange(start.SourceSpan, end.SourceSpan));
                 }
@@ -1947,7 +1947,7 @@ public sealed class Parser : IDisposable
 
                     MoveNext();
 
-                    return new FillCollectionExpression(firstElement, intToken, boxingSpecifier, new SourceRange(
+                    return new FillCollectionExpression(new ExpressionValue(firstElement), intToken, boxingSpecifier, new SourceRange(
                         start.SourceSpan, lastToken.SourceSpan));
                 }
             default:
@@ -1977,7 +1977,7 @@ public sealed class Parser : IDisposable
             });
 
         return new CollectionExpression(
-            expressions.Prepend(firstElement).ToArray(),
+            [..expressions.Select(x => new ExpressionValue(x)).Prepend(new ExpressionValue(firstElement))],
             boxingSpecifier,
             new SourceRange(start.SourceSpan, last?.SourceSpan ?? comma.SourceSpan));
     }
@@ -2027,7 +2027,7 @@ public sealed class Parser : IDisposable
 
         if (!ExpectNextToken(TokenType.LeftBrace))
         {
-            return new MatchExpression(valueExpression, [], new SourceRange(matchToken.SourceSpan, rightParenthesis.SourceSpan));
+            return new MatchExpression(new ExpressionValue(valueExpression), [], new SourceRange(matchToken.SourceSpan, rightParenthesis.SourceSpan));
         }
 
         var (arms, lastToken) = GetCommaSeparatedList(
@@ -2051,10 +2051,10 @@ public sealed class Parser : IDisposable
 
                 ExpectNextExpression(out var armExpression);
 
-                return new MatchArm(pattern, armExpression);
+                return new MatchArm(pattern, armExpression is null ? null : new ExpressionValue(armExpression));
             });
 
-        return new MatchExpression(valueExpression, arms, new SourceRange(matchToken.SourceSpan, lastToken?.SourceSpan ?? matchToken.SourceSpan));
+        return new MatchExpression(new ExpressionValue(valueExpression), arms, new SourceRange(matchToken.SourceSpan, lastToken?.SourceSpan ?? matchToken.SourceSpan));
     }
 
     private IExpression GetParenthesizedExpression(IExpression? previousExpression)
@@ -2089,7 +2089,7 @@ public sealed class Parser : IDisposable
                     return expr;
                 });
 
-        return new TupleExpression(elements, new SourceRange(startToken.SourceSpan, lastToken?.SourceSpan ?? startToken.SourceSpan));
+        return new TupleExpression([..elements.Select(x => new ExpressionValue(x))], new SourceRange(startToken.SourceSpan, lastToken?.SourceSpan ?? startToken.SourceSpan));
     }
 
     private MatchesExpression? GetMatchesExpression(IExpression? previousExpression)
@@ -2105,13 +2105,13 @@ public sealed class Parser : IDisposable
         if (!MoveNext())
         {
             _errors.Add(ParserError.ExpectedPattern(null));
-            return new MatchesExpression(previousExpression, null,
+            return new MatchesExpression(new ExpressionValue(previousExpression), null,
                 previousExpression.SourceRange with { End = matchesToken.SourceSpan });
         }
 
         var pattern = GetPattern();
 
-        return new MatchesExpression(previousExpression, pattern, previousExpression.SourceRange with { });
+        return new MatchesExpression(new ExpressionValue(previousExpression), pattern, previousExpression.SourceRange with { });
     }
 
     private IPattern? GetPattern()
@@ -2756,7 +2756,7 @@ public sealed class Parser : IDisposable
             typeArguments = GetTypeArguments();
         }
 
-        return new MemberAccessExpression(new MemberAccess(previousExpression, memberName, typeArguments));
+        return new MemberAccessExpression(new MemberAccess(new ExpressionValue(previousExpression), memberName, typeArguments));
     }
 
     private IExpression? GetInitializer()
@@ -2800,7 +2800,7 @@ public sealed class Parser : IDisposable
             end = value.SourceRange.End;
         }
 
-        return new GrabExpression(value, new SourceRange(start, end));
+        return new GrabExpression(value is null ? null : new ExpressionValue(value), new SourceRange(start, end));
     }
 
     private UnionClassVariantInitializerExpression? GetUnionClassVariantInitializer(
@@ -2850,7 +2850,7 @@ public sealed class Parser : IDisposable
 
                 ExpectNextExpression(out var fieldValue);
 
-                return new FieldInitializer(fieldName, fieldValue);
+                return new FieldInitializer(fieldName, fieldValue is null ? null : new ExpressionValue(fieldValue));
             });
     }
 
@@ -2869,7 +2869,7 @@ public sealed class Parser : IDisposable
             ? PopExpression()
             : null;
 
-        return new MethodReturnExpression(new MethodReturn(valueExpression),
+        return new MethodReturnExpression(new MethodReturn(valueExpression is null ? null : new ExpressionValue(valueExpression)),
             new SourceRange(start, valueExpression?.SourceRange.End ?? start));
     }
 
@@ -2926,7 +2926,7 @@ public sealed class Parser : IDisposable
                 return expression;
             });
 
-        return new MethodCallExpression(new MethodCall(method, argumentList),
+        return new MethodCallExpression(new MethodCall(new ExpressionValue(method), [..argumentList.Select(x => new ExpressionValue(x))]),
             method.SourceRange with { End = lastToken?.SourceSpan ?? leftParenthesis.SourceSpan });
     }
 
@@ -3022,10 +3022,10 @@ public sealed class Parser : IDisposable
         }
 
         return new ForExpression(
-            expressions.FirstOrDefault()?.Expression,
-            expressions.Skip(1).FirstOrDefault()?.Expression,
-            expressions.Skip(2).FirstOrDefault()?.Expression,
-            body,
+            expressions.FirstOrDefault()?.Expression is { } x ? new ExpressionValue(x) : null,
+            expressions.Skip(1).FirstOrDefault()?.Expression is { } y ? new ExpressionValue(y) : null,
+            expressions.Skip(2).FirstOrDefault()?.Expression is { } z ? new ExpressionValue(z) : null,
+            body is null ? null : new ExpressionValue(body),
             new SourceRange(start, end));
     }
 
@@ -3046,17 +3046,17 @@ public sealed class Parser : IDisposable
 
         if (!ExpectCurrentToken(TokenType.RightParenthesis))
         {
-            return new WhileExpression(checkExpression, null, checkExpression.SourceRange with { Start = start });
+            return new WhileExpression(new ExpressionValue(checkExpression), null, checkExpression.SourceRange with { Start = start });
         }
 
         var rightParenthesis = Current;
 
         if (!ExpectNextExpression(out var body))
         {
-            return new WhileExpression(checkExpression, null, new SourceRange(start, rightParenthesis.SourceSpan));
+            return new WhileExpression(new ExpressionValue(checkExpression), null, new SourceRange(start, rightParenthesis.SourceSpan));
         }
 
-        return new(checkExpression, body, body.SourceRange with { Start = start });
+        return new(new ExpressionValue(checkExpression), new ExpressionValue(body), body.SourceRange with { Start = start });
     }
 
     private IfExpressionExpression? GetIfExpression()
@@ -3077,7 +3077,7 @@ public sealed class Parser : IDisposable
         if (!ExpectCurrentToken(TokenType.RightParenthesis))
         {
             return new IfExpressionExpression(new IfExpression(
-                checkExpression, null, [], null), checkExpression.SourceRange with { Start = start });
+                new ExpressionValue(checkExpression), null, [], null), checkExpression.SourceRange with { Start = start });
         }
 
         var rightParenthesis = Current;
@@ -3085,7 +3085,7 @@ public sealed class Parser : IDisposable
         if (!ExpectNextExpression(out var body))
         {
             return new IfExpressionExpression(new IfExpression(
-                checkExpression, null, [], null), new SourceRange(start, rightParenthesis.SourceSpan));
+                new ExpressionValue(checkExpression), null, [], null), new SourceRange(start, rightParenthesis.SourceSpan));
         }
 
         var elseIfs = new List<ElseIf>();
@@ -3117,7 +3117,7 @@ public sealed class Parser : IDisposable
 
                 ExpectNextExpression(out var elseIfBody);
 
-                elseIfs.Add(new ElseIf(elseIfCheckExpression, elseIfBody));
+                elseIfs.Add(new ElseIf(new ExpressionValue(elseIfCheckExpression), elseIfBody is null ? null : new ExpressionValue(elseIfBody)));
             }
             else
             {
@@ -3134,10 +3134,10 @@ public sealed class Parser : IDisposable
         }
 
         return new IfExpressionExpression(new IfExpression(
-                checkExpression,
-                body,
+                new ExpressionValue(checkExpression),
+                new ExpressionValue(body),
                 elseIfs,
-                elseBody),
+                elseBody is null ? null : new ExpressionValue(elseBody)),
             new SourceRange(start,
                 elseBody?.SourceRange.End ?? elseIfs.LastOrDefault()?.Body?.SourceRange.End ?? body.SourceRange.End));
     }
@@ -3146,7 +3146,7 @@ public sealed class Parser : IDisposable
     {
         var scope = GetScope(TokenType.RightBrace, [Scope.ScopeType.Expression, Scope.ScopeType.Function, Scope.ScopeType.ModuleImport]);
 
-        return new BlockExpression(new Block(scope.Expressions, scope.Functions, scope.ModuleImports), scope.SourceRange);
+        return new BlockExpression(new Block([..scope.Expressions.Select(x => new ExpressionValue(x))], scope.Functions, scope.ModuleImports), scope.SourceRange);
     }
 
     private BreakExpression GetBreak()
@@ -3226,7 +3226,7 @@ public sealed class Parser : IDisposable
         }
 
         return new VariableDeclarationExpression(new VariableDeclaration(identifier, mutabilityModifier, type,
-            valueExpression), new SourceRange(start, lastTokenSpan));
+            valueExpression is null ? null : new ExpressionValue(valueExpression)), new SourceRange(start, lastTokenSpan));
     }
 
     private UnaryOperatorExpression GetUnaryOperatorExpression(
@@ -3251,7 +3251,7 @@ public sealed class Parser : IDisposable
             MoveNext();
         }
 
-        return new UnaryOperatorExpression(new UnaryOperator(operatorType, operand, operatorToken));
+        return new UnaryOperatorExpression(new UnaryOperator(operatorType, operand is null ? null : new ExpressionValue(operand), operatorToken));
     }
 
     private BinaryOperatorExpression? GetBinaryOperatorExpression(
@@ -3274,10 +3274,10 @@ public sealed class Parser : IDisposable
         if (!ExpectNextExpression(bindingStrength.Min(), out var right))
         {
             return new BinaryOperatorExpression(
-                new BinaryOperator(operatorType, leftOperand, null, operatorToken));
+                new BinaryOperator(operatorType, new ExpressionValue(leftOperand), null, operatorToken));
         }
 
-        return new BinaryOperatorExpression(new BinaryOperator(operatorType, leftOperand, right, operatorToken));
+        return new BinaryOperatorExpression(new BinaryOperator(operatorType, new ExpressionValue(leftOperand), new ExpressionValue(right), operatorToken));
     }
 
     private static bool TryGetBindingStrength(Token token, out IReadOnlyList<uint> bindingStrengths)
