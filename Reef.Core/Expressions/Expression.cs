@@ -14,6 +14,16 @@ public interface IExpression
     bool ValueUseful { get; set; }
 }
 
+public record ExpressionValue(IExpression Value)
+{
+    public TypeChecker.ITypeReference? ValueType => Value.ResolvedType;
+    public bool Diverges => Value.Diverges;
+    public bool ValueUseful => Value.ValueUseful;
+    public SourceRange SourceRange => Value.SourceRange;
+    public ExpressionType ExpressionType => Value.ExpressionType;
+    public TypeChecker.ITypeReference? DestinationType { get; set; }
+}
+
 // Only used during parsing, should not exist turing type checking phase
 public record TypeIdentifierExpression(ITypeIdentifier TypeIdentifier) : IExpression
 {
@@ -80,7 +90,7 @@ public record StaticMemberAccessExpression(StaticMemberAccess StaticMemberAccess
     }
 }
 
-public record MemberAccess(IExpression Owner, StringToken? MemberName, IReadOnlyList<ITypeIdentifier>? TypeArguments)
+public record MemberAccess(ExpressionValue Owner, StringToken? MemberName, IReadOnlyList<ITypeIdentifier>? TypeArguments)
 {
     public override string ToString()
     {
@@ -165,7 +175,7 @@ public record BinaryOperatorExpression(BinaryOperator BinaryOperator) : IExpress
     }
 }
 
-public record WhileExpression(IExpression? Check, IExpression? Body, SourceRange SourceRange) : IExpression
+public record WhileExpression(ExpressionValue? Check, ExpressionValue? Body, SourceRange SourceRange) : IExpression
 {
     public TypeChecker.ITypeReference? ResolvedType { get; set; }
     public ExpressionType ExpressionType => ExpressionType.While;
@@ -207,7 +217,7 @@ public record ContinueExpression(SourceRange SourceRange) : IExpression
 }
 
 public record FillCollectionExpression(
-    IExpression Element,
+    ExpressionValue Element,
     IntToken LengthSpecifier,
     Token? BoxingSpecifier,
     SourceRange SourceRange) : IExpression
@@ -232,7 +242,7 @@ public record FillCollectionExpression(
 }
 
 public record CollectionExpression(
-    IReadOnlyList<IExpression> Elements, Token? BoxingSpecifier, SourceRange SourceRange) : IExpression
+    IReadOnlyList<ExpressionValue> Elements, Token? BoxingSpecifier, SourceRange SourceRange) : IExpression
 {
     public ExpressionType ExpressionType => ExpressionType.Collection;
     public TypeChecker.ITypeReference? ResolvedType { get; set; }
@@ -256,8 +266,8 @@ public record CollectionExpression(
 }
 
 public record IndexExpression(
-    IExpression Collection,
-    IExpression? Index,
+    ExpressionValue Collection,
+    ExpressionValue? Index,
     SourceRange SourceRange) : IExpression
 {
     public ExpressionType ExpressionType => ExpressionType.Index;
@@ -304,12 +314,12 @@ public record IfExpressionExpression(IfExpression IfExpression, SourceRange Sour
         set
         {
             field = value;
-            IfExpression.Body?.ValueUseful = value;
+            IfExpression.Body?.Value.ValueUseful = value;
             foreach (var elseIf in IfExpression.ElseIfs)
             {
-                elseIf.Body?.ValueUseful = value;
+                elseIf.Body?.Value.ValueUseful = value;
             }
-            IfExpression.ElseBody?.ValueUseful = value;
+            IfExpression.ElseBody?.Value.ValueUseful = value;
         }
     }
 
@@ -322,10 +332,10 @@ public record IfExpressionExpression(IfExpression IfExpression, SourceRange Sour
 public record AttributeReference(DefId AttributeId);
 
 public record ForExpression(
-    IExpression? InitializerExpression,
-    IExpression? CheckExpression,
-    IExpression? IncrementExpression,
-    IExpression? Body,
+    ExpressionValue? InitializerExpression,
+    ExpressionValue? CheckExpression,
+    ExpressionValue? IncrementExpression,
+    ExpressionValue? Body,
     SourceRange SourceRange) : IExpression
 {
     public ExpressionType ExpressionType => ExpressionType.For;
@@ -340,7 +350,7 @@ public record ForExpression(
         set
         {
             field = value;
-            Body?.ValueUseful = value;
+            Body?.Value.ValueUseful = value;
         }
     }
 
@@ -389,7 +399,7 @@ public record BlockExpression(Block Block, SourceRange SourceRange) : IExpressio
             _valueUseful = value;
             if (Block.Expressions.Count > 0)
             {
-                Block.Expressions[^1].ValueUseful = value;
+                Block.Expressions[^1].Value.ValueUseful = value;
             }
         }
     }
@@ -400,7 +410,7 @@ public record BlockExpression(Block Block, SourceRange SourceRange) : IExpressio
     }
 }
 
-public record TupleExpression(IReadOnlyList<IExpression> Values, SourceRange SourceRange) : IExpression
+public record TupleExpression(IReadOnlyList<ExpressionValue> Values, SourceRange SourceRange) : IExpression
 {
     public ExpressionType ExpressionType => ExpressionType.Tuple;
     public TypeChecker.ITypeReference? ResolvedType { get; set; }
@@ -444,7 +454,7 @@ public record UnionClassVariantInitializerExpression(
     public bool ValueUseful { get; set; }
 }
 
-public record MatchesExpression(IExpression ValueExpression, IPattern? Pattern, SourceRange SourceRange) : IExpression
+public record MatchesExpression(ExpressionValue ValueExpression, IPattern? Pattern, SourceRange SourceRange) : IExpression
 {
     /// <summary>
     ///     Collection of declared variables within <see cref="Pattern" />. Initialized during type checking
@@ -482,7 +492,7 @@ public record UnionClassVariantInitializer(
     public uint? VariantIndex { get; set; }
 }
 
-public record GrabExpression(IExpression? Value, SourceRange SourceRange) : IExpression
+public record GrabExpression(ExpressionValue? Value, SourceRange SourceRange) : IExpression
 {
     public ExpressionType ExpressionType => ExpressionType.Grab;
     public TypeChecker.ITypeReference? ResolvedType { get; set; }
@@ -512,7 +522,7 @@ public record VariableDeclaration(
     StringToken VariableNameToken,
     MutabilityModifier? MutabilityModifier,
     ITypeIdentifier? Type,
-    IExpression? Value)
+    ExpressionValue? Value)
 {
     public TypeChecker.IVariable? Variable { get; set; }
 
@@ -547,7 +557,7 @@ public record MutabilityModifier(Token Modifier)
     }
 }
 
-public record MatchExpression(IExpression Value, IReadOnlyList<MatchArm> Arms, SourceRange SourceRange) : IExpression
+public record MatchExpression(ExpressionValue Value, IReadOnlyList<MatchArm> Arms, SourceRange SourceRange) : IExpression
 {
     public ExpressionType ExpressionType => ExpressionType.Match;
     public TypeChecker.ITypeReference? ResolvedType { get; set; }
@@ -555,13 +565,13 @@ public record MatchExpression(IExpression Value, IReadOnlyList<MatchArm> Arms, S
     public bool ValueUseful { get; set; }
 }
 
-public record MatchArm(IPattern Pattern, IExpression? Expression);
+public record MatchArm(IPattern Pattern, ExpressionValue? Expression);
 
 public record IfExpression(
-    IExpression CheckExpression,
-    IExpression? Body,
+    ExpressionValue CheckExpression,
+    ExpressionValue? Body,
     IReadOnlyCollection<ElseIf> ElseIfs,
-    IExpression? ElseBody)
+    ExpressionValue? ElseBody)
 {
     public override string ToString()
     {
@@ -580,7 +590,7 @@ public record IfExpression(
     }
 }
 
-public record Block(IReadOnlyList<IExpression> Expressions, IReadOnlyList<LangFunction> Functions, IReadOnlyList<ModuleImport> ScopedImports)
+public record Block(IReadOnlyList<ExpressionValue> Expressions, IReadOnlyList<LangFunction> Functions, IReadOnlyList<ModuleImport> ScopedImports)
 {
     public bool HasTailExpression => false;
 
@@ -621,7 +631,7 @@ public record ValueAccessor(ValueAccessType AccessType, Token Token, IReadOnlyLi
     }
 }
 
-public record UnaryOperator(UnaryOperatorType OperatorType, IExpression? Operand, Token OperatorToken)
+public record UnaryOperator(UnaryOperatorType OperatorType, ExpressionValue? Operand, Token OperatorToken)
 {
     public override string ToString()
     {
@@ -640,8 +650,8 @@ public static class UnaryOperatorTypeExtensions
 
 public record BinaryOperator(
     BinaryOperatorType OperatorType,
-    IExpression? Left,
-    IExpression? Right,
+    ExpressionValue? Left,
+    ExpressionValue? Right,
     Token OperatorToken)
 {
     public override string ToString()
@@ -650,7 +660,7 @@ public record BinaryOperator(
     }
 }
 
-public record ElseIf(IExpression CheckExpression, IExpression? Body)
+public record ElseIf(ExpressionValue CheckExpression, ExpressionValue? Body)
 {
     public override string ToString()
     {
@@ -658,7 +668,7 @@ public record ElseIf(IExpression CheckExpression, IExpression? Body)
     }
 }
 
-public record MethodCall(IExpression Method, IReadOnlyList<IExpression> ArgumentList)
+public record MethodCall(ExpressionValue Method, IReadOnlyList<ExpressionValue> ArgumentList)
 {
     public override string ToString()
     {
@@ -666,7 +676,7 @@ public record MethodCall(IExpression Method, IReadOnlyList<IExpression> Argument
     }
 }
 
-public record MethodReturn(IExpression? Expression)
+public record MethodReturn(ExpressionValue? Expression)
 {
     public override string ToString()
     {
@@ -693,7 +703,7 @@ public record ObjectInitializer(NamedTypeIdentifier Type, IReadOnlyList<FieldIni
     }
 }
 
-public record FieldInitializer(StringToken FieldName, IExpression? Value)
+public record FieldInitializer(StringToken FieldName, ExpressionValue? Value)
 {
     public TypeChecker.TypeField? TypeField { get; set; }
 }
