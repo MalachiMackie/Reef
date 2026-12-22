@@ -2,9 +2,18 @@
 
 public interface IStatement;
 
-public interface IOperand;
+public interface IOperand
+{
+    /// <summary>
+    /// The type of the value produced by this operand
+    /// </summary>
+    ILoweredTypeReference ValueType { get; }
+};
 
-public interface IRValue;
+public interface IRValue
+{
+    ILoweredTypeReference ValueType { get; }
+}
 
 public interface ITerminator;
 
@@ -23,7 +32,10 @@ public record SwitchInt(
     Dictionary<int, BasicBlockId> Cases,
     BasicBlockId Otherwise) : ITerminator;
 
-public record FillArray(IOperand Value, ulong Count) : IRValue;
+public record FillArray(IOperand Value, ulong Count) : IRValue
+{
+    public ILoweredTypeReference ValueType => new LoweredArray(Value.ValueType, Count);
+}
 
 public interface IFunctionReference;
 
@@ -40,48 +52,136 @@ public record LocalDead(string Local) : IStatement;
 
 public record Assign(IPlace Place, IRValue RValue) : IStatement;
 
-public interface IPlace;
+public interface IPlace
+{
+    /// <summary>
+    /// The type of the value stored in this place
+    /// </summary>
+    ILoweredTypeReference ValueType { get; }
+}
 
-public record Local(string LocalName) : IPlace;
+public record Local(string LocalName, ILoweredTypeReference ValueType) : IPlace;
 
-public record Index(IPlace ArrayPlace, IOperand ArrayIndex) : IPlace;
+public record Index(IPlace ArrayPlace, IOperand ArrayIndex) : IPlace
+{
+    public ILoweredTypeReference ValueType => ArrayPlace.ValueType switch
+    {
+        LoweredArray array => array.ElementType,
+        _ => throw new InvalidOperationException("Expected array type"),
+    };
+}
 
-public record Deref(IPlace PointerPlace) : IPlace;
+public record Deref(IPlace PointerPlace) : IPlace
+{
+    public ILoweredTypeReference ValueType => PointerPlace.ValueType switch
+    {
+        LoweredPointer ptr => ptr.PointerTo,
+        LoweredEphemeralPointer ePtr => ePtr.PointerTo,
+        _ => throw new InvalidOperationException("Expected Pointer"),
+    };
+}
 
-public record Field(IPlace FieldOwner, string FieldName, string VariantName) : IPlace;
+public record Field(IPlace FieldOwner, string FieldName, string VariantName, ILoweredTypeReference ValueType) : IPlace;
 
-public record StaticField(LoweredConcreteTypeReference Type, string FieldName) : IPlace;
+public record StaticField(LoweredConcreteTypeReference Type, string FieldName, ILoweredTypeReference ValueType) : IPlace;
 
-public record BinaryOperation(IOperand LeftOperand, IOperand RightOperand, BinaryOperationKind Kind) : IRValue;
+public record BinaryOperation(IOperand LeftOperand, IOperand RightOperand, BinaryOperationKind Kind, ILoweredTypeReference ValueType) : IRValue;
 
-public record UnaryOperation(IOperand Operand, UnaryOperationKind Kind) : IRValue;
+public record UnaryOperation(IOperand Operand, UnaryOperationKind Kind, ILoweredTypeReference ValueType) : IRValue;
 
-public record Use(IOperand Operand) : IRValue;
+public record Use(IOperand Operand) : IRValue
+{
+    public ILoweredTypeReference ValueType => Operand.ValueType;
+}
 
-public record CreateObject(LoweredConcreteTypeReference Type) : IRValue;
+public record CreateObject(LoweredConcreteTypeReference Type) : IRValue
+{
+    public ILoweredTypeReference ValueType => Type;
+}
 
-public record CreateArray(LoweredArray Array) : IRValue;
+public record CreateArray(LoweredArray Array) : IRValue
+{
+    public ILoweredTypeReference ValueType => Array;
+}
 
-public record Copy(IPlace Place) : IOperand;
+public record Copy(IPlace Place) : IOperand
+{
+    public ILoweredTypeReference ValueType => Place.ValueType;
+}
 
-public record AddressOf(IPlace Place) : IOperand;
+public record AddressOf(IPlace Place) : IOperand
+{
+    public ILoweredTypeReference ValueType { get; } = new LoweredConcreteTypeReference(DefId.UInt64, []);
+}
 
-public record StringConstant(string Value) : IOperand;
+public record StringConstant(string Value) : IOperand {
+    public ILoweredTypeReference ValueType { get; } = new LoweredPointer(
+        new LoweredConcreteTypeReference(
+            DefId.BoxedValue,
+            [new LoweredConcreteTypeReference(DefId.String, [])]
+        )
+    );
+}
 
-public record CharConstant(char Value) : IOperand;
+public record CharConstant(char Value) : IOperand
+{
+    public ILoweredTypeReference ValueType { get; } = new LoweredConcreteTypeReference(DefId.Char, []);
+}
 
-public record IntConstant(long Value, byte ByteSize) : IOperand;
+public record IntConstant(long Value, byte ByteSize) : IOperand
+{
+    public ILoweredTypeReference ValueType => new LoweredConcreteTypeReference(
+        ByteSize switch
+        {
+            1 => DefId.Int8,
+            2 => DefId.Int16,
+            4 => DefId.Int32,
+            8 => DefId.Int64,
+            _ => throw new InvalidOperationException("Invalid byte size"),
+        },
+        []
+    );
+}
 
-public record UIntConstant(ulong Value, byte ByteSize) : IOperand;
+public record UIntConstant(ulong Value, byte ByteSize) : IOperand
+{
+    public ILoweredTypeReference ValueType => new LoweredConcreteTypeReference(
+        ByteSize switch
+        {
+            1 => DefId.UInt8,
+            2 => DefId.UInt16,
+            4 => DefId.UInt32,
+            8 => DefId.UInt64,
+            _ => throw new InvalidOperationException("Invalid byte size"),
+        },
+        []
+    );
+}
 
-public record SizeOf(ILoweredTypeReference Type) : IOperand;
-public record TypeIdOf(ILoweredTypeReference Type) : IOperand;
+public record SizeOf(ILoweredTypeReference Type) : IOperand
+{
+    public ILoweredTypeReference ValueType { get; } = new LoweredConcreteTypeReference(DefId.UInt64, []);
+}
 
-public record BoolConstant(bool Value) : IOperand;
+public record TypeIdOf(ILoweredTypeReference Type) : IOperand
+{
+    public ILoweredTypeReference ValueType { get; } = new LoweredConcreteTypeReference(DefId.TypeId, []);
+}
 
-public record FunctionPointerConstant(LoweredFunctionReference Value) : IOperand;
+public record BoolConstant(bool Value) : IOperand
+{
+    public ILoweredTypeReference ValueType { get; } = new LoweredConcreteTypeReference(DefId.Boolean, []);
+}
 
-public record UnitConstant : IOperand;
+public record FunctionPointerConstant(LoweredFunctionReference Value) : IOperand
+{
+    public ILoweredTypeReference ValueType { get; } = new LoweredConcreteTypeReference(DefId.MethodPointer, []);
+}
+
+public record UnitConstant : IOperand
+{
+    public ILoweredTypeReference ValueType { get; } = new LoweredConcreteTypeReference(DefId.Unit, []);
+}
 
 public enum BinaryOperationKind
 {

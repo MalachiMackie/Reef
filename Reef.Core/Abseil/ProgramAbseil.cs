@@ -14,6 +14,8 @@ public partial class ProgramAbseil
     private const string ClosureParameterName = "closure";
     private const string VariantIdentifierFieldName = "_variantIdentifier";
     private const string TempReturnBasicBlockId = "TempReturnBasicBlockId";
+    private const string CollectionLengthFieldName = "length";
+    private const string BoxedValueValueFieldName = "Value";
     private static string ParameterLocalName(uint parameterIndex) => $"_param{parameterIndex}";
     private static string LocalName(uint localIndex) => $"_local{localIndex}";
     private static string TupleElementName(uint memberIndex) => $"Item{memberIndex}";

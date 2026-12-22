@@ -17,19 +17,27 @@ public partial class ProgramAbseil
     private interface IExpressionResult
     {
         IOperand ToOperand();
+        ILoweredTypeReference Type { get; }
     }
 
     private sealed record OperandResult(IOperand Value) : IExpressionResult
     {
         public IOperand ToOperand() => Value;
+        public ILoweredTypeReference Type => Value.ValueType;
     }
 
     private sealed record PlaceResult(IPlace Value) : IExpressionResult
     {
         public IOperand ToOperand() => new Copy(Value);
+        public ILoweredTypeReference Type => Value.ValueType;
     }
 
-    private IExpressionResult LowerExpression(IExpression expression, IPlace? destination)
+    private IExpressionResult LowerExpression(ExpressionValue expressionValue, IPlace? destination)
+    {
+        return LowerExpression(expressionValue.Value, destination, expressionValue.DestinationType);
+    }
+
+    private IExpressionResult LowerExpression(IExpression expression, IPlace? destination, TypeChecker.ITypeReference? destinationType)
     {
         Debug.Assert(_basicBlocks[^1].Terminator is null);
         return expression switch
@@ -77,7 +85,7 @@ public partial class ProgramAbseil
 
         var index = LowerExpression(indexExpression.Index.NotNull(), destination: null);
 
-        var collectionType = GetTypeReference(indexExpression.Collection.ResolvedType.NotNull());
+        var collectionType = GetTypeReference(indexExpression.Collection.ValueType.NotNull());
         var arrayType = collectionType switch
         {
             LoweredArray x => x,
@@ -93,9 +101,7 @@ public partial class ProgramAbseil
         }
         else if (collectionResult is OperandResult(var operand))
         {
-            var localName = LocalName((uint)_locals.Count);
-            _locals.Add(new MethodLocal(localName, null, collectionType));
-            collectionPlace = new Local(localName);
+            collectionPlace = CreateNewLocal(collectionType);
             _basicBlockStatements.Add(
                 new Assign(collectionPlace, new Use(operand)));
         }
@@ -104,24 +110,25 @@ public partial class ProgramAbseil
             throw new UnreachableException();
         }
 
-        if (collectionType is LoweredPointer)
+        if (collectionType is LoweredPointer ptr)
         {
-            collectionPlace = new Field(new Deref(collectionPlace), "Value", ClassVariantName);
+            collectionPlace = new Field(new Deref(collectionPlace), BoxedValueValueFieldName, ClassVariantName, (ptr.PointerTo as LoweredConcreteTypeReference).NotNull().TypeArguments[0]);
         }
 
         _basicBlockStatements.Add(
-            new Assign(new Local(boundsCheckResultLocalName),
+            new Assign(new Local(boundsCheckResultLocalName, GetBuiltInTypeReference(DefId.Boolean)),
                 new BinaryOperation(
                     index.ToOperand(),
                     arrayType.Length is not null
                         ? new UIntConstant(arrayType.Length.Value, 8)
-                        : new Copy(new Field(collectionPlace, "length", ClassVariantName)),
-                    BinaryOperationKind.LessThan)));
+                        : new Copy(new Field(collectionPlace, CollectionLengthFieldName, ClassVariantName, GetBuiltInTypeReference(DefId.UInt64))),
+                    BinaryOperationKind.LessThan,
+                    GetBuiltInTypeReference(DefId.Boolean))));
 
         var nextBasicBlockId = new BasicBlockId($"bb{_basicBlocks.Count}");
 
         _basicBlocks[^1].Terminator = new Assert(
-            new Copy(new Local(boundsCheckResultLocalName)),
+            new Copy(new Local(boundsCheckResultLocalName, GetBuiltInTypeReference(DefId.Boolean))),
             nextBasicBlockId);
 
         _basicBlockStatements = [];
@@ -147,13 +154,7 @@ public partial class ProgramAbseil
         FillCollectionExpression fillCollectionExpression, IPlace? destination)
     {
         var type = GetTypeReference(fillCollectionExpression.ResolvedType.NotNull());
-        if (destination is null)
-        {
-            var localName = LocalName((uint)_locals.Count);
-            var local = new MethodLocal(localName, null, type);
-            _locals.Add(local);
-            destination = new Local(localName);
-        }
+        destination ??= CreateNewLocal(type);
 
         var (arrayType, newDestination) = CreateArray(type, destination);
 
@@ -165,7 +166,7 @@ public partial class ProgramAbseil
         }
 
         _basicBlockStatements.Add(new Assign(
-            new Field(newDestination, "length", ClassVariantName),
+            new Field(newDestination, CollectionLengthFieldName, ClassVariantName, GetBuiltInTypeReference(DefId.UInt64)),
             new Use(new UIntConstant(arrayType.Length.Value, 8))
         ));
 
@@ -176,16 +177,18 @@ public partial class ProgramAbseil
         return new PlaceResult(destination);
     }
 
+    Local CreateNewLocal(ILoweredTypeReference type)
+    {
+        var localName = LocalName((uint)_locals.Count);
+        var local = new MethodLocal(localName, null, type);
+        _locals.Add(local);
+        return new Local(localName, type);
+    }
+
     private IExpressionResult LowerCollectionExpression(CollectionExpression collectionExpression, IPlace? destination)
     {
         var type = GetTypeReference(collectionExpression.ResolvedType.NotNull());
-        if (destination is null)
-        {
-            var localName = LocalName((uint)_locals.Count);
-            var local = new MethodLocal(localName, null, type);
-            _locals.Add(local);
-            destination = new Local(localName);
-        }
+        destination ??= CreateNewLocal(type);
 
         var (arrayType, newDestination) = CreateArray(type, destination);
 
@@ -195,7 +198,7 @@ public partial class ProgramAbseil
         }
 
         _basicBlockStatements.Add(new Assign(
-            new Field(newDestination, "length", ClassVariantName),
+            new Field(newDestination, CollectionLengthFieldName, ClassVariantName),
             new Use(new UIntConstant(arrayType.Length.Value, 8))
         ));
 
@@ -367,11 +370,9 @@ public partial class ProgramAbseil
 
     private IExpressionResult LowerIf(IfExpressionExpression expression, IPlace? destination)
     {
-        if (destination is null && expression.ValueUseful)
+        if (expression.ValueUseful)
         {
-            var localName = LocalName((uint)_locals.Count);
-            _locals.Add(new MethodLocal(localName, null, GetTypeReference(expression.ResolvedType.NotNull())));
-            destination = new Local(localName);
+            destination ??= CreateNewLocal(GetTypeReference(expression.ResolvedType.NotNull()));
         }
 
         var valueOperand = LowerExpression(expression.IfExpression.CheckExpression, null).ToOperand();
@@ -776,9 +777,7 @@ public partial class ProgramAbseil
         }
         if (expressionResult is OperandResult(var operandValue))
         {
-            var local = new MethodLocal(LocalName((uint)_locals.Count), null, valueType);
-            _locals.Add(local);
-            var place = new Local(local.CompilerGivenName);
+            var place = CreateNewLocal(valueType);
 
             _basicBlockStatements.Add(new Assign(place, new Use(operandValue)));
 
@@ -1058,9 +1057,7 @@ public partial class ProgramAbseil
 
         if ((type is not LoweredConcreteTypeReference { DefinitionId: var defId } || defId != DefId.Unit) && destination is null && e.ValueUseful)
         {
-            var localName = LocalName((uint)_locals.Count);
-            _locals.Add(new MethodLocal(localName, null, type));
-            destination = new Local(localName);
+            destination = CreateNewLocal(type);
         }
 
         var accessResult = LowerExpression(e.Value, destination: null);
@@ -1145,12 +1142,7 @@ public partial class ProgramAbseil
                     var (variantIndex, variant) = dataType.Variants.Index()
                         .First(x => x.Item.Name == variantName.NotNull().StringValue);
 
-                    if (destination is null)
-                    {
-                        var localName = LocalName((uint)_locals.Count);
-                        _locals.Add(new MethodLocal(localName, null, boolType));
-                        destination = new Local(localName);
-                    }
+                    destination ??= CreateNewLocal(boolType);
 
                     if (value is PlaceResult { Value: var place })
                     {
@@ -1159,9 +1151,7 @@ public partial class ProgramAbseil
                     }
                     else if (valuePlace is null)
                     {
-                        var localName = LocalName((uint)_locals.Count);
-                        _locals.Add(new MethodLocal(localName, null, type));
-                        valuePlace = new Local(localName);
+                        valuePlace = CreateNewLocal(type);
                         _basicBlockStatements.Add(new Assign(valuePlace, new Use(value.ToOperand())));
                         throw new NotImplementedException("I don't know if this is actually ever hit");
                     }
@@ -1207,12 +1197,7 @@ public partial class ProgramAbseil
                     var (variantIndex, variant) = dataType.Variants.Index()
                         .First(x => x.Item.Name == variantName.NotNull().StringValue);
 
-                    if (destination is null)
-                    {
-                        var localName = LocalName((uint)_locals.Count);
-                        _locals.Add(new MethodLocal(localName, null, boolType));
-                        destination = new Local(localName);
-                    }
+                    destination ??= CreateNewLocal(boolType);
 
                     if (value is PlaceResult { Value: var place })
                     {
@@ -1221,9 +1206,7 @@ public partial class ProgramAbseil
                     }
                     else if (valuePlace is null)
                     {
-                        var localName = LocalName((uint)_locals.Count);
-                        _locals.Add(new MethodLocal(localName, null, type));
-                        valuePlace = new Local(localName);
+                        valuePlace = CreateNewLocal(type);
                         _basicBlockStatements.Add(new Assign(valuePlace, new Use(value.ToOperand())));
                         throw new NotImplementedException("I don't know if this is actually ever hit");
                     }
@@ -1312,12 +1295,7 @@ public partial class ProgramAbseil
                     var (variantIndex, variant) = dataType.Variants.Index()
                         .First(x => x.Item.Name == variantName.NotNull().StringValue);
 
-                    if (destination is null)
-                    {
-                        var localName = LocalName((uint)_locals.Count);
-                        _locals.Add(new MethodLocal(localName, null, boolType));
-                        destination = new Local(localName);
-                    }
+                    destination ??= CreateNewLocal(boolType);
 
                     if (value is PlaceResult { Value: var place })
                     {
@@ -1326,9 +1304,7 @@ public partial class ProgramAbseil
                     }
                     else if (valuePlace is null)
                     {
-                        var localName = LocalName((uint)_locals.Count);
-                        _locals.Add(new MethodLocal(localName, null, type));
-                        valuePlace = new Local(localName);
+                        valuePlace = CreateNewLocal(type);
                         _basicBlockStatements.Add(new Assign(valuePlace, new Use(value.ToOperand())));
                         throw new NotImplementedException("I don't know if this is actually ever hit");
                     }
@@ -1418,12 +1394,7 @@ public partial class ProgramAbseil
                     var boxedType = GetTypeReferenceBoxedType(unionType.NotNull());
                     var type = GetConcreteTypeReference(GetTypeReference(unionType.NotNull()));
 
-                    if (destination is null)
-                    {
-                        var localName = LocalName((uint)_locals.Count);
-                        _locals.Add(new MethodLocal(localName, null, boolType));
-                        destination = new Local(localName);
-                    }
+                    destination ??= CreateNewLocal(boolType);
 
                     if (value is PlaceResult { Value: var place })
                     {
@@ -1432,9 +1403,7 @@ public partial class ProgramAbseil
                     }
                     else if (valuePlace is null)
                     {
-                        var localName = LocalName((uint)_locals.Count);
-                        _locals.Add(new MethodLocal(localName, null, type));
-                        valuePlace = new Local(localName);
+                        valuePlace = CreateNewLocal(type);
                         _basicBlockStatements.Add(new Assign(valuePlace, new Use(value.ToOperand())));
                         throw new NotImplementedException("I don't know if this is actually ever hit");
                     }
@@ -1747,10 +1716,7 @@ public partial class ProgramAbseil
                     {
                         case OperandResult { Value: var operand }:
                             {
-                                var localName = LocalName((uint)_locals.Count);
-                                _locals.Add(new MethodLocal(localName, null, ownerType));
-
-                                ownerPlace = new Local(localName);
+                                ownerPlace = CreateNewLocal(ownerType);
 
                                 _basicBlockStatements.Add(new Assign(
                                     ownerPlace,
@@ -1879,13 +1845,7 @@ public partial class ProgramAbseil
         IEnumerable<CreateObjectField> fields,
         IPlace? destination)
     {
-        if (destination is null)
-        {
-            var localName = LocalName((uint)_locals.Count);
-            _locals.Add(new MethodLocal(localName, null, type));
-            destination = new Local(localName);
-        }
-
+        destination ??= CreateNewLocal(type);
 
         LoweredConcreteTypeReference concreteType;
         LoweredConcreteTypeReference? boxedValueType = null;
@@ -2053,14 +2013,7 @@ public partial class ProgramAbseil
         }
 
         var returnType = GetTypeReference(e.ResolvedType.NotNull());
-        if (destination is null)
-        {
-            var localName = $"_local{_locals.Count}";
-            var local = new MethodLocal(localName, null, returnType);
-            _locals.Add(local);
-
-            destination = new Local(localName);
-        }
+        destination ??= CreateNewLocal(returnType);
 
         IReadOnlyList<IOperand> originalArguments = [.. e.MethodCall.ArgumentList.Select(x => LowerExpression(x, destination: null).ToOperand())];
 
@@ -2128,9 +2081,7 @@ public partial class ProgramAbseil
                 }
                 else
                 {
-                    var localName = $"_local{_locals.Count}";
-                    _locals.Add(new MethodLocal(localName, null, new LoweredEphemeralPointer((GetTypeReference(ownerType) as LoweredConcreteTypeReference).NotNull())));
-                    ownerPlace = new Local(localName);
+                    ownerPlace = CreateNewLocal(new LoweredEphemeralPointer((GetTypeReference(ownerType) as LoweredConcreteTypeReference).NotNull()));
 
                     _basicBlockStatements.Add(new Assign(ownerPlace, new Use(owner.ToOperand())));
                 }
@@ -2147,15 +2098,12 @@ public partial class ProgramAbseil
         {
             var type = GetDataType(closureTypeId);
 
-            var localName = LocalName((uint)_locals.Count);
-            _locals.Add(new MethodLocal(
-                localName,
-                null,
-                new LoweredPointer(BoxedValueType(new LoweredConcreteTypeReference(
-                    type.Id,
-                    [])))));
-            CreateClosureObject(instantiatedFunction, currentInstanceBoxed, new Local(localName));
-            arguments.Add(new Copy(new Local(localName)));
+            var local = CreateNewLocal(new LoweredPointer(BoxedValueType(new LoweredConcreteTypeReference(
+                type.Id,
+                []))));
+
+            CreateClosureObject(instantiatedFunction, currentInstanceBoxed, local);
+            arguments.Add(new Copy(local));
         }
         else if (instantiatedFunction is { IsStatic: false, OwnerType: not null })
         {
@@ -2446,12 +2394,7 @@ public partial class ProgramAbseil
 
         var valueOperand = LowerExpression(unaryOperatorExpression.UnaryOperator.Operand.NotNull(), destination: null).NotNull();
 
-        if (destination is null)
-        {
-            var localName = $"_local{_locals.Count}";
-            _locals.Add(new MethodLocal(localName, null, GetTypeReference(unaryOperatorExpression.ResolvedType.NotNull())));
-            destination = new Local(localName);
-        }
+        destination ??= CreateNewLocal(GetTypeReference(unaryOperatorExpression.ResolvedType.NotNull()));
 
         _basicBlockStatements.Add(
             new Assign(
@@ -2486,14 +2429,7 @@ public partial class ProgramAbseil
 
         var operandResult = LowerExpression(operand, destination: null);
 
-        if (destination is null)
-        {
-            var localName = $"_local{_locals.Count}";
-            var local = new MethodLocal(localName, null, type);
-            _locals.Add(local);
-
-            destination = new Local(localName);
-        }
+        destination ??= CreateNewLocal(type);
 
         _basicBlockStatements.Add(new Assign(destination, new Use(operandResult.ToOperand())));
 
@@ -2536,14 +2472,7 @@ public partial class ProgramAbseil
 
         var operandResult = LowerExpression(operand, destination: null);
 
-        if (destination is null)
-        {
-            var localName = $"_local{_locals.Count}";
-            var local = new MethodLocal(localName, null, type);
-            _locals.Add(local);
-
-            destination = new Local(localName);
-        }
+        destination ??= CreateNewLocal(type);
 
         _basicBlockStatements.Add(new Assign(destination, new Use(operandResult.ToOperand())));
 
@@ -2611,14 +2540,7 @@ public partial class ProgramAbseil
 
         IExpressionResult TodoCase()
         {
-            if (destination is null)
-            {
-                var localName = $"_local{_locals.Count}";
-                var local = new MethodLocal(localName, null, new LoweredConcreteTypeReference(DefId.Unit, []));
-                _locals.Add(local);
-
-                destination = new Local(localName);
-            }
+            destination ??= CreateNewLocal(new LoweredConcreteTypeReference(DefId.Unit, []));
 
             var functionReference = GetStaticFunctionReference(DefId.Panic, [], []);
 
@@ -2650,11 +2572,11 @@ public partial class ProgramAbseil
                 var localName = LocalName((uint)_locals.Count);
 
                 // todo - I think closure type might be able to be generic, so will need to pass in all type parameters here
-                _locals.Add(new MethodLocal(localName, null, new LoweredPointer(BoxedValueType(new LoweredConcreteTypeReference(
+                var local = CreateNewLocal(new LoweredPointer(BoxedValueType(new LoweredConcreteTypeReference(
                     dataType.Id,
-                    [])))));
+                    []))));
 
-                CreateClosureObject(innerFn, currentInstanceBoxed, new Local(localName));
+                CreateClosureObject(innerFn, currentInstanceBoxed, local);
 
                 var someVariantIdentifier = GetDataType(DefId.Option).Variants.Index().First(x => x.Item.Name == "Some").Index;
 
@@ -2670,7 +2592,7 @@ public partial class ProgramAbseil
                                 "Some",
                                 [
                                     new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)someVariantIdentifier, 2)),
-                                    new CreateObjectField("Item0", new Copy(new Local(localName)))
+                                    new CreateObjectField("Item0", new Copy(local))
                                 ],
                                 field
                             );
@@ -2997,12 +2919,7 @@ public partial class ProgramAbseil
             return new PlaceResult(destination ?? leftPlace);
         }
 
-        if (destination is null)
-        {
-            var localName = $"_local{_locals.Count}";
-            _locals.Add(new MethodLocal(localName, null, GetTypeReference(binaryOperatorExpression.ResolvedType.NotNull())));
-            destination = new Local(localName);
-        }
+        destination ??= CreateNewLocal(GetTypeReference(binaryOperatorExpression.ResolvedType.NotNull()));
 
         switch (binaryOperatorExpression.BinaryOperator.OperatorType)
         {
