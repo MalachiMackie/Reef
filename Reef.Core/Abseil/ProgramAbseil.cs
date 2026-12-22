@@ -55,7 +55,7 @@ public partial class ProgramAbseil
     private readonly LangModule _mainModule;
     private ILoweredTypeReference? _thisTypeReference;
     private ILoweredTypeReference? _selfTypeReference;
-    private LoweredConcreteTypeReference? _currentTypeReference__;
+    private LoweredConcreteTypeReference? _currentTypeReference;
     private (LoweredMethod LoweredMethod, TypeChecker.FunctionSignature FunctionSignature)? _currentFunction;
 
     private List<BasicBlock> _basicBlocks = [];
@@ -872,7 +872,7 @@ public partial class ProgramAbseil
         ILoweredTypeReference? thisTypeReference,
         ILoweredTypeReference? selfTypeReference)
     {
-        _currentTypeReference__ = ownerTypeReference;
+        _currentTypeReference = ownerTypeReference;
         _thisTypeReference = thisTypeReference;
         _selfTypeReference = selfTypeReference;
         _currentFunction = (method, fnSignature);
@@ -981,7 +981,7 @@ public partial class ProgramAbseil
             .Select(x =>
             {
                 _currentFunction = null;
-                _currentTypeReference__ = classTypeReference;
+                _currentTypeReference = classTypeReference;
                 _thisTypeReference = null;
                 _selfTypeReference = null;
                 _basicBlockStatements = [];
@@ -994,7 +994,7 @@ public partial class ProgramAbseil
 
                 var type = GetTypeReference(x.Type);
 
-                _currentTypeReference__ = null;
+                _currentTypeReference = null;
 
                 return new StaticDataTypeField(
                     x.Name,
@@ -1283,11 +1283,11 @@ public partial class ProgramAbseil
             LoweredConcreteTypeReference? parentTypeReference,
             InstanceBoxed instanceBoxed)
     {
-        var previousCurrentTypeReference = _currentTypeReference__;
+        var previousCurrentTypeReference = _currentTypeReference;
         var previousThisTypeReference = _thisTypeReference;
         var previousSelfTypeReference = _selfTypeReference;
 
-        _currentTypeReference__ = ownerTypeReference;
+        _currentTypeReference = ownerTypeReference;
         _thisTypeReference = thisTypeReference;
         _selfTypeReference = selfTypeReference;
         var id = fnSignature.Id with { FullName = fnSignature.Id.FullName + suffix ?? "" };
@@ -1512,7 +1512,7 @@ public partial class ProgramAbseil
             LocalsTypeId: localsType?.Id,
             ClosureTypeId: closureType?.Id);
 
-        _currentTypeReference__ = null;
+        _currentTypeReference = null;
         _thisTypeReference = null;
         _selfTypeReference = null;
 
@@ -1545,7 +1545,7 @@ public partial class ProgramAbseil
             }
         }
 
-        _currentTypeReference__ = previousCurrentTypeReference;
+        _currentTypeReference = previousCurrentTypeReference;
         _thisTypeReference = previousThisTypeReference;
         _selfTypeReference = previousSelfTypeReference;
 
@@ -1722,7 +1722,7 @@ public partial class ProgramAbseil
 
         ILoweredTypeReference SelfCase(TypeChecker.ITypeSignature signature)
         {
-            Debug.Assert(signature.Id == _currentTypeReference__.NotNull().DefinitionId);
+            Debug.Assert(signature.Id == _currentTypeReference.NotNull().DefinitionId);
             if (_selfTypeReference is null)
             {
                 Debug.Fail(_currentFunction.NotNull().FunctionSignature.Id.FullName);
