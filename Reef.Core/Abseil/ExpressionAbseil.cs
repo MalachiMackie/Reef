@@ -198,7 +198,7 @@ public partial class ProgramAbseil
         }
 
         _basicBlockStatements.Add(new Assign(
-            new Field(newDestination, CollectionLengthFieldName, ClassVariantName),
+            new Field(newDestination, CollectionLengthFieldName, ClassVariantName, GetBuiltInTypeReference(DefId.UInt64)),
             new Use(new UIntConstant(arrayType.Length.Value, 8))
         ));
 
@@ -233,16 +233,18 @@ public partial class ProgramAbseil
                     new CreateObject(BoxedValueType(type))
                 ),
                 new Assign(
-                    new Field(new Deref(destination), "ObjectHeader", ClassVariantName),
+                    new Field(new Deref(destination), "ObjectHeader", ClassVariantName, GetBuiltInTypeReference(DefId.ObjectHeader)),
                     new CreateObject(new LoweredConcreteTypeReference(DefId.ObjectHeader, []))
                 ),
                 new Assign(
-                    new Field(new Field(new Deref(destination), "ObjectHeader", ClassVariantName), "TypeId", ClassVariantName),
+                    new Field(
+                        new Field(new Deref(destination), "ObjectHeader", ClassVariantName, GetBuiltInTypeReference(DefId.ObjectHeader)),
+                        "TypeId", ClassVariantName, GetBuiltInTypeReference(DefId.TypeId)),
                     new Use(new TypeIdOf(type))
                 )
             ]);
 
-            destination = new Field(new Deref(destination), "Value", ClassVariantName);
+            destination = new Field(new Deref(destination), "Value", ClassVariantName, type);
         }
 
         if (type is not LoweredArray arrayType)
@@ -448,7 +450,7 @@ public partial class ProgramAbseil
     }
 
     private IExpressionResult LowerMatchPatterns(
-            List<(IPattern Pattern, IExpression Expression)> patterns,
+            List<(IPattern Pattern, ExpressionValue Expression)> patterns,
             IExpressionResult accessExpression,
             ILoweredTypeReference valueType,
             IPlace? destination,
@@ -544,7 +546,7 @@ public partial class ProgramAbseil
 
             if (boxType == BoxType.ManagedBox && accessorPlace is not Deref)
             {
-                accessorPlace = new Field(new Deref(accessorPlace), "Value", ClassVariantName);
+                accessorPlace = new Field(new Deref(accessorPlace), "Value", ClassVariantName, type);
             }
             else if (boxType == BoxType.UnmanagedBox && accessorPlace is not Deref)
             {
@@ -559,7 +561,7 @@ public partial class ProgramAbseil
             var caseResults = new Dictionary<int, BasicBlockId>();
             var lastBasicBlock = _basicBlocks[^1];
             lastBasicBlock.Terminator = new SwitchInt(
-                new Copy(new Field(accessorPlace, VariantIdentifierFieldName, dataType.Variants[0].Name)),
+                new Copy(new Field(accessorPlace, VariantIdentifierFieldName, dataType.Variants[0].Name, GetBuiltInTypeReference(DefId.UInt16))),
                 caseResults,
                 otherwiseBasicBlockId);
 
@@ -720,7 +722,7 @@ public partial class ProgramAbseil
         IExpressionResult Accessor { get; }
         INode? Ancestor { get; }
         List<INode> Branches { get; }
-        IExpression? Expression { get; set; }
+        ExpressionValue? Expression { get; set; }
         TypeChecker.LocalVariable? Variable { get; }
     }
 
@@ -731,7 +733,7 @@ public partial class ProgramAbseil
         List<INode> Branches,
         TypeChecker.LocalVariable? Variable) : INode
     {
-        public IExpression? Expression { get; set; }
+        public ExpressionValue? Expression { get; set; }
     }
 
     private record VariantNode(
@@ -743,7 +745,7 @@ public partial class ProgramAbseil
         List<INode> Branches,
         TypeChecker.LocalVariable? Variable) : INode
     {
-        public IExpression? Expression { get; set; }
+        public ExpressionValue? Expression { get; set; }
     }
 
     private record DiscardNode(
@@ -753,10 +755,10 @@ public partial class ProgramAbseil
         TypeChecker.LocalVariable? Variable)
         : INode
     {
-        public IExpression? Expression { get; set; }
+        public ExpressionValue? Expression { get; set; }
     }
 
-    private List<INode> BuildMatchTree(IEnumerable<(IPattern Pattern, IExpression Expression)> patterns, IExpressionResult accessExpression, ILoweredTypeReference valueType)
+    private List<INode> BuildMatchTree(IEnumerable<(IPattern Pattern, ExpressionValue Expression)> patterns, IExpressionResult accessExpression, ILoweredTypeReference valueType)
     {
         var rootNodes = new List<INode>();
 
@@ -787,7 +789,7 @@ public partial class ProgramAbseil
         throw new UnreachableException();
     }
 
-    private static void InsertNodeIntoMatchTree(List<INode> tree, INode patternNode, IExpression expression)
+    private static void InsertNodeIntoMatchTree(List<INode> tree, INode patternNode, ExpressionValue expression)
     {
         // incoming nodes will either have one or 0 branches
         Debug.Assert(patternNode.Branches.Count <= 1);
@@ -857,9 +859,9 @@ public partial class ProgramAbseil
                         throw new UnreachableException();
                     }
 
-                    if (valueType is LoweredPointer && accessorPlace is not Field(Deref, _, _))
+                    if (valueType is LoweredPointer && accessorPlace is not Field(Deref, _, _, _))
                     {
-                        accessorPlace = new Field(new Deref(accessorPlace), "Value", ClassVariantName);
+                        accessorPlace = new Field(new Deref(accessorPlace), "Value", ClassVariantName, concreteType);
                     }
 
                     // loop through the variant's fields rather that the field patterns so that we every branch has the same order and number of fields
@@ -870,7 +872,8 @@ public partial class ProgramAbseil
                                 x.FieldName.StringValue == field.Name)
                             ?? new FieldPattern(Token.Identifier(field.Name, SourceSpan.Default), new DiscardPattern(SourceRange.Default));
 
-                        IExpressionResult fieldPlace = new PlaceResult(new Field(accessorPlace, fieldPattern.FieldName.StringValue, ClassVariantName));
+                        IExpressionResult fieldPlace = new PlaceResult(
+                            new Field(accessorPlace, fieldPattern.FieldName.StringValue, ClassVariantName, field.Type));
 
                         var newNode = CreateNodeFromPattern(previousNode, fieldPattern.Pattern ??
                                                             new VariableDeclarationPattern(fieldPattern.FieldName,
@@ -927,9 +930,9 @@ public partial class ProgramAbseil
                         throw new UnreachableException();
                     }
 
-                    if (valueType is LoweredPointer && accessorPlace is not Field(Deref, _, _))
+                    if (valueType is LoweredPointer && accessorPlace is not Field(Deref, _, _, _))
                     {
-                        accessorPlace = new Field(new Deref(accessorPlace), "Value", ClassVariantName);
+                        accessorPlace = new Field(new Deref(accessorPlace), "Value", ClassVariantName, typeReference);
                     }
 
                     // loop through the variant's fields rather that the field patterns so that we every branch has the same order and number of fields
@@ -940,7 +943,8 @@ public partial class ProgramAbseil
                                 x.FieldName.StringValue == field.Name)
                             ?? new FieldPattern(Token.Identifier(field.Name, SourceSpan.Default), new DiscardPattern(SourceRange.Default));
 
-                        IExpressionResult fieldPlace = new PlaceResult(new Field(accessorPlace, fieldPattern.FieldName.StringValue, unionClassVariantPattern.VariantName.StringValue));
+                        IExpressionResult fieldPlace = new PlaceResult(
+                            new Field(accessorPlace, fieldPattern.FieldName.StringValue, unionClassVariantPattern.VariantName.StringValue, field.Type));
 
                         var newNode = CreateNodeFromPattern(previousNode, fieldPattern.Pattern ??
                                                             new VariableDeclarationPattern(fieldPattern.FieldName,
@@ -994,21 +998,24 @@ public partial class ProgramAbseil
                         throw new UnreachableException();
                     }
 
-                    if (valueType is LoweredPointer && accessorPlace is not Field(Deref, _, _))
+                    if (valueType is LoweredPointer && accessorPlace is not Field(Deref, _, _, _))
                     {
-                        accessorPlace = new Field(new Deref(accessorPlace), "Value", ClassVariantName);
+                        accessorPlace = new Field(new Deref(accessorPlace), "Value", ClassVariantName, typeReference);
                     }
 
                     // tuple patterns have to have the same number of patterns and in the same order, so just loop through the param patterns
                     foreach (var (i, memberPattern) in unionTupleVariantPattern.TupleParamPatterns.Index())
                     {
-                        IExpressionResult fieldPlace = new PlaceResult(new Field(accessorPlace, TupleElementName((uint)i), unionTupleVariantPattern.VariantName.StringValue));
+                        var elementType = variant.Fields.First(x => x.Name == TupleElementName((uint)i)).Type;
+
+                        IExpressionResult fieldPlace = new PlaceResult(
+                            new Field(accessorPlace, TupleElementName((uint)i), unionTupleVariantPattern.VariantName.StringValue, elementType));
 
                         var newNode = CreateNodeFromPattern(
                             previousNode,
                             memberPattern,
                             ref fieldPlace,
-                            variant.Fields.First(x => x.Name == TupleElementName((uint)i)).Type);
+                            elementType);
 
                         var leafs = GetNodeLeafs(newNode);
                         var leaf = leafs.Single();
@@ -1067,7 +1074,7 @@ public partial class ProgramAbseil
         var result = LowerMatchPatterns(
             [.. e.Arms.Select(x => (x.Pattern, x.Expression.NotNull()))],
             accessResult,
-            GetTypeReference(e.Value.ResolvedType.NotNull()),
+            GetTypeReference(e.Value.ValueType.NotNull()),
             destination,
             afterBasicBlockId);
 
@@ -1158,7 +1165,7 @@ public partial class ProgramAbseil
 
                     if (boxedType == BoxType.ManagedBox)
                     {
-                        valuePlace = new Field(new Deref(valuePlace), "Value", ClassVariantName);
+                        valuePlace = new Field(new Deref(valuePlace), "Value", ClassVariantName, type);
                     }
                     else if (boxedType == BoxType.UnmanagedBox)
                     {
@@ -1169,9 +1176,10 @@ public partial class ProgramAbseil
                         new Assign(
                             destination,
                             new BinaryOperation(
-                                new Copy(new Field(valuePlace, VariantIdentifierFieldName, variant.Name)),
+                                new Copy(new Field(valuePlace, VariantIdentifierFieldName, variant.Name, GetBuiltInTypeReference(DefId.UInt16))),
                                 new UIntConstant((uint)variantIndex, 2),
-                                BinaryOperationKind.Equal)));
+                                BinaryOperationKind.Equal,
+                                GetBuiltInTypeReference(DefId.Boolean))));
 
                     return new PlaceResult(destination);
                 }
@@ -1213,7 +1221,7 @@ public partial class ProgramAbseil
 
                     if (boxedType == BoxType.ManagedBox)
                     {
-                        valuePlace = new Field(new Deref(valuePlace), "Value", ClassVariantName);
+                        valuePlace = new Field(new Deref(valuePlace), "Value", ClassVariantName, type);
                     }
                     else if (boxedType == BoxType.UnmanagedBox)
                     {
@@ -1224,9 +1232,10 @@ public partial class ProgramAbseil
                         new Assign(
                             destination,
                             new BinaryOperation(
-                                new Copy(new Field(valuePlace, VariantIdentifierFieldName, variant.Name)),
+                                new Copy(new Field(valuePlace, VariantIdentifierFieldName, variant.Name, GetBuiltInTypeReference(DefId.UInt16))),
                                 new UIntConstant((uint)variantIndex, 2),
-                                BinaryOperationKind.Equal)));
+                                BinaryOperationKind.Equal,
+                                GetBuiltInTypeReference(DefId.Boolean))));
 
                     Debug.Assert(tupleParamPatterns.Count > 0);
                     var initialBasicBlock = _basicBlocks[^1];
@@ -1246,8 +1255,9 @@ public partial class ProgramAbseil
 
                     foreach (var (i, tupleParamPattern) in tupleParamPatterns.Index())
                     {
+                        var field = variant.Fields.First(x => x.Name == TupleElementName((uint)i));
                         LowerMatchesPattern(
-                            new PlaceResult(new Field(valuePlace, TupleElementName((uint)i), variant.Name)),
+                            new PlaceResult(new Field(valuePlace, TupleElementName((uint)i), variant.Name, field.Type)),
                             tupleParamPattern,
                             destination);
 
@@ -1311,7 +1321,7 @@ public partial class ProgramAbseil
 
                     if (boxedType == BoxType.ManagedBox)
                     {
-                        valuePlace = new Field(new Deref(valuePlace), "Value", ClassVariantName);
+                        valuePlace = new Field(new Deref(valuePlace), "Value", ClassVariantName, type);
                     }
                     else if (boxedType == BoxType.UnmanagedBox)
                     {
@@ -1322,9 +1332,10 @@ public partial class ProgramAbseil
                         new Assign(
                             destination,
                             new BinaryOperation(
-                                new Copy(new Field(valuePlace, VariantIdentifierFieldName, variant.Name)),
+                                new Copy(new Field(valuePlace, VariantIdentifierFieldName, variant.Name, GetBuiltInTypeReference(DefId.UInt16))),
                                 new UIntConstant((uint)variantIndex, 2),
-                                BinaryOperationKind.Equal)));
+                                BinaryOperationKind.Equal,
+                                GetBuiltInTypeReference(DefId.Boolean))));
 
                     if (fieldPatterns.Count == 0)
                     {
@@ -1348,8 +1359,10 @@ public partial class ProgramAbseil
 
                     foreach (var (i, fieldPattern) in fieldPatterns.Index())
                     {
+                        var field = variant.Fields.First(x => x.Name == fieldPattern.FieldName.ToString());
+
                         LowerMatchesPattern(
-                            new PlaceResult(new Field(valuePlace, fieldPattern.FieldName.ToString(), variant.Name)),
+                            new PlaceResult(new Field(valuePlace, fieldPattern.FieldName.ToString(), variant.Name, field.Type)),
                             fieldPattern.Pattern ??
                             new VariableDeclarationPattern(fieldPattern.FieldName, SourceRange.Default, IsMut: false) { Variable = fieldPattern.Variable.NotNull() },
                             destination);
@@ -1381,7 +1394,7 @@ public partial class ProgramAbseil
             {
                 Variable: var variable,
                 FieldPatterns: var fieldPatterns,
-                TypeReference: var unionType,
+                TypeReference: var classType,
             }:
                 {
                     IPlace? valuePlace = null;
@@ -1391,8 +1404,8 @@ public partial class ProgramAbseil
                         _basicBlockStatements.Add(new Assign(valuePlace, new Use(value.ToOperand())));
                     }
 
-                    var boxedType = GetTypeReferenceBoxedType(unionType.NotNull());
-                    var type = GetConcreteTypeReference(GetTypeReference(unionType.NotNull()));
+                    var boxedType = GetTypeReferenceBoxedType(classType.NotNull());
+                    var type = GetConcreteTypeReference(GetTypeReference(classType.NotNull()));
 
                     destination ??= CreateNewLocal(boolType);
 
@@ -1410,7 +1423,7 @@ public partial class ProgramAbseil
 
                     if (boxedType == BoxType.ManagedBox)
                     {
-                        valuePlace = new Field(new Deref(valuePlace), "Value", ClassVariantName);
+                        valuePlace = new Field(new Deref(valuePlace), "Value", ClassVariantName, type);
                     }
                     else if (boxedType == BoxType.UnmanagedBox)
                     {
@@ -1432,9 +1445,9 @@ public partial class ProgramAbseil
                     foreach (var (i, fieldPattern) in fieldPatterns.Index())
                     {
                         LowerMatchesPattern(
-                            new PlaceResult(new Field(valuePlace, fieldPattern.FieldName.ToString(), ClassVariantName)),
+                            new PlaceResult(new Field(valuePlace, fieldPattern.FieldName.ToString(), ClassVariantName, GetTypeReference(fieldPattern.Variable.NotNull().Type))),
                             fieldPattern.Pattern ??
-                            new VariableDeclarationPattern(fieldPattern.FieldName, SourceRange.Default, IsMut: false) { Variable = fieldPattern.Variable.NotNull() },
+                                new VariableDeclarationPattern(fieldPattern.FieldName, SourceRange.Default, IsMut: false) { Variable = fieldPattern.Variable.NotNull() },
                             destination);
 
                         var basicBlock = _basicBlocks[^1];
@@ -1682,7 +1695,8 @@ public partial class ProgramAbseil
                 {
                     var staticField = new StaticField(
                         GetConcreteTypeReference(GetTypeReference(e.OwnerType.NotNull())),
-                        e.StaticMemberAccess.MemberName.NotNull().StringValue);
+                        e.StaticMemberAccess.MemberName.NotNull().StringValue,
+                        GetTypeReference(e.ResolvedType.NotNull()));
 
                     if (destination is not null)
                     {
@@ -1733,14 +1747,14 @@ public partial class ProgramAbseil
                     var boxedType = GetTypeReferenceBoxedType(e.MemberAccess.OwnerType.NotNull());
                     if (boxedType == BoxType.ManagedBox)
                     {
-                        ownerPlace = new Field(new Deref(ownerPlace), "Value", ClassVariantName);
+                        ownerPlace = new Field(new Deref(ownerPlace), "Value", ClassVariantName, GetTypeReference(e.ResolvedType.NotNull()));
                     }
                     else if (boxedType == BoxType.UnmanagedBox)
                     {
                         ownerPlace = new Deref(ownerPlace);
                     }
 
-                    var field = new Field(ownerPlace, e.MemberAccess.MemberName.NotNull().StringValue, ClassVariantName);
+                    var field = new Field(ownerPlace, e.MemberAccess.MemberName.NotNull().StringValue, ClassVariantName, GetTypeReference(e.ResolvedType.NotNull()));
 
                     if (destination is not null)
                     {
@@ -1810,32 +1824,36 @@ public partial class ProgramAbseil
     private sealed class CreateObjectField
     {
         public string FieldName { get; }
-        public IExpression? Expression { get; }
+        public ExpressionValue? Expression { get; }
         public IOperand? Operand { get; }
         public Action<IPlace>? FieldAssignment { get; }
+        public ILoweredTypeReference Type { get; }
 
-        public CreateObjectField(string fieldName, IExpression? expression)
+        public CreateObjectField(string fieldName, ExpressionValue? expression, ILoweredTypeReference type)
         {
             FieldName = fieldName;
             Expression = expression;
+            Type = type;
             Operand = null;
             FieldAssignment = null;
         }
 
-        public CreateObjectField(string fieldName, IOperand operand)
+        public CreateObjectField(string fieldName, IOperand operand, ILoweredTypeReference type)
         {
             FieldName = fieldName;
             Operand = operand;
+            Type = type;
             Expression = null;
             FieldAssignment = null;
         }
 
-        public CreateObjectField(string fieldName, Action<IPlace> fieldAssignment)
+        public CreateObjectField(string fieldName, Action<IPlace> fieldAssignment, ILoweredTypeReference type)
         {
             FieldName = fieldName;
+            FieldAssignment = fieldAssignment;
+            Type = type;
             Operand = null;
             Expression = null;
-            FieldAssignment = fieldAssignment;
         }
     }
 
@@ -1847,7 +1865,7 @@ public partial class ProgramAbseil
     {
         destination ??= CreateNewLocal(type);
 
-        LoweredConcreteTypeReference concreteType;
+        LoweredConcreteTypeReference objectType;
         LoweredConcreteTypeReference? boxedValueType = null;
         switch (type)
         {
@@ -1855,12 +1873,12 @@ public partial class ProgramAbseil
                 {
                     Debug.Assert(pointerTo.DefinitionId == DefId.BoxedValue);
                     boxedValueType = pointerTo;
-                    concreteType = (pointerTo.TypeArguments[0] as LoweredConcreteTypeReference).NotNull();
+                    objectType = (pointerTo.TypeArguments[0] as LoweredConcreteTypeReference).NotNull();
                     break;
                 }
             case LoweredConcreteTypeReference x:
                 {
-                    concreteType = x;
+                    objectType = x;
                     break;
                 }
             default:
@@ -1895,23 +1913,25 @@ public partial class ProgramAbseil
                 new LoweredConcreteTypeReference(DefId.ObjectHeader, []),
                 ClassVariantName,
                 [],
-                new Field(destination, "ObjectHeader", ClassVariantName));
+                new Field(destination, "ObjectHeader", ClassVariantName, GetBuiltInTypeReference(DefId.ObjectHeader)));
 
             _basicBlockStatements.Add(new Assign(
-                new Field(new Field(destination, "ObjectHeader", ClassVariantName), "TypeId", ClassVariantName),
-                new Use(new TypeIdOf(concreteType))
+                new Field(
+                    new Field(destination, "ObjectHeader", ClassVariantName, GetBuiltInTypeReference(DefId.ObjectHeader)),
+                    "TypeId", ClassVariantName, GetBuiltInTypeReference(DefId.TypeId)),
+                new Use(new TypeIdOf(objectType))
             ));
 
-            destination = new Field(destination, "Value", ClassVariantName);
+            destination = new Field(destination, "Value", ClassVariantName, objectType);
         }
 
         _basicBlockStatements.Add(new Assign(
             destination,
-            new CreateObject(concreteType)));
+            new CreateObject(objectType)));
 
         foreach (var createObjectField in fields)
         {
-            var field = new Field(destination, createObjectField.FieldName, variantName);
+            var field = new Field(destination, createObjectField.FieldName, variantName, createObjectField.Type);
             if (createObjectField.Expression is { } expression)
             {
                 LowerExpression(expression, field);
