@@ -29,10 +29,15 @@ public partial class ProgramAbseil
         public IOperand ToOperand() => new Copy(Value);
     }
 
-    private IExpressionResult LowerExpression(IExpression expression, IPlace? destination)
+    private IExpressionResult LowerExpression(ExpressionValue expression, IPlace? destination)
+    {
+        return LowerExpression(expression.Value, destination, expression.DestinationType is null ? null : GetTypeReference(expression.DestinationType));
+    }
+
+    private IExpressionResult LowerExpression(IExpression expression, IPlace? destination, ILoweredTypeReference? destinationType)
     {
         Debug.Assert(_basicBlocks[^1].Terminator is null);
-        return expression switch
+        var result = expression switch
         {
             BinaryOperatorExpression binaryOperatorExpression => LowerBinaryExpression(
                 binaryOperatorExpression, destination),
@@ -67,6 +72,16 @@ public partial class ProgramAbseil
             IndexExpression indexExpression => LowerIndexExpression(indexExpression, destination),
             _ => throw new ArgumentOutOfRangeException(nameof(expression))
         };
+
+        if (destinationType is not null)
+        {
+            if (!EqualTypeReferences(destinationType, GetTypeReference(expression.ResolvedType.NotNull())))
+            {
+                throw new NotImplementedException();
+            }
+        }
+
+        return result;
     }
 
     private IExpressionResult LowerIndexExpression(
@@ -77,7 +92,7 @@ public partial class ProgramAbseil
 
         var index = LowerExpression(indexExpression.Index.NotNull(), destination: null);
 
-        var collectionType = GetTypeReference(indexExpression.Collection.ResolvedType.NotNull());
+        var collectionType = GetTypeReference(indexExpression.Collection.ValueType.NotNull());
         var arrayType = collectionType switch
         {
             LoweredArray x => x,
@@ -447,7 +462,7 @@ public partial class ProgramAbseil
     }
 
     private IExpressionResult LowerMatchPatterns(
-            List<(IPattern Pattern, IExpression Expression)> patterns,
+            List<(IPattern Pattern, ExpressionValue Expression)> patterns,
             IExpressionResult accessExpression,
             ILoweredTypeReference valueType,
             IPlace? destination,
@@ -719,7 +734,7 @@ public partial class ProgramAbseil
         IExpressionResult Accessor { get; }
         INode? Ancestor { get; }
         List<INode> Branches { get; }
-        IExpression? Expression { get; set; }
+        ExpressionValue? Expression { get; set; }
         TypeChecker.LocalVariable? Variable { get; }
     }
 
@@ -730,7 +745,7 @@ public partial class ProgramAbseil
         List<INode> Branches,
         TypeChecker.LocalVariable? Variable) : INode
     {
-        public IExpression? Expression { get; set; }
+        public ExpressionValue? Expression { get; set; }
     }
 
     private record VariantNode(
@@ -742,7 +757,7 @@ public partial class ProgramAbseil
         List<INode> Branches,
         TypeChecker.LocalVariable? Variable) : INode
     {
-        public IExpression? Expression { get; set; }
+        public ExpressionValue? Expression { get; set; }
     }
 
     private record DiscardNode(
@@ -752,10 +767,10 @@ public partial class ProgramAbseil
         TypeChecker.LocalVariable? Variable)
         : INode
     {
-        public IExpression? Expression { get; set; }
+        public ExpressionValue? Expression { get; set; }
     }
 
-    private List<INode> BuildMatchTree(IEnumerable<(IPattern Pattern, IExpression Expression)> patterns, IExpressionResult accessExpression, ILoweredTypeReference valueType)
+    private List<INode> BuildMatchTree(IEnumerable<(IPattern Pattern, ExpressionValue Expression)> patterns, IExpressionResult accessExpression, ILoweredTypeReference valueType)
     {
         var rootNodes = new List<INode>();
 
@@ -788,7 +803,7 @@ public partial class ProgramAbseil
         throw new UnreachableException();
     }
 
-    private static void InsertNodeIntoMatchTree(List<INode> tree, INode patternNode, IExpression expression)
+    private static void InsertNodeIntoMatchTree(List<INode> tree, INode patternNode, ExpressionValue expression)
     {
         // incoming nodes will either have one or 0 branches
         Debug.Assert(patternNode.Branches.Count <= 1);
@@ -1070,7 +1085,7 @@ public partial class ProgramAbseil
         var result = LowerMatchPatterns(
             [.. e.Arms.Select(x => (x.Pattern, x.Expression.NotNull()))],
             accessResult,
-            GetTypeReference(e.Value.ResolvedType.NotNull()),
+            GetTypeReference(e.Value.ValueType.NotNull()),
             destination,
             afterBasicBlockId);
 
@@ -1580,8 +1595,8 @@ public partial class ProgramAbseil
             typeReference,
             e.UnionInitializer.VariantIdentifier.StringValue,
             e.UnionInitializer.FieldInitializers.Select(x =>
-                new CreateObjectField(x.FieldName.StringValue, x.Value))
-                .Prepend(new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)variantIdentifier, 2))),
+                new CreateObjectField(x.FieldName.StringValue, x.Value.NotNull().Value, GetTypeReference(x.Value.NotNull().DestinationType.NotNull())))
+                .Prepend(new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)variantIdentifier, 2), GetBuiltInTypeReference(DefId.UInt16))),
             destination);
     }
 
@@ -1623,7 +1638,8 @@ public partial class ProgramAbseil
                             variantName: e.StaticMemberAccess.MemberName.NotNull().StringValue,
                             [
                                 new CreateObjectField(VariantIdentifierFieldName,
-                                new UIntConstant((ulong)variantIdentifier, 2))
+                                    new UIntConstant((ulong)variantIdentifier, 2),
+                                    GetBuiltInTypeReference(DefId.UInt16))
                             ],
                             destination);
                     }
@@ -1652,7 +1668,8 @@ public partial class ProgramAbseil
                                 "FunctionReference",
                                 new FunctionPointerConstant(
                                     GetFunctionReference(fn)
-                                )),
+                                ),
+                                GetBuiltInTypeReference(DefId.MethodPointer)),
                             new CreateObjectField(
                                 "FunctionParameter",
                                 field => {
@@ -1661,10 +1678,13 @@ public partial class ProgramAbseil
                                             new LoweredConcreteTypeReference(DefId.RawPointer, [])
                                         ]),
                                         "None",
-                                        [new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)noneVariantIdentifier, 2))],
+                                        [new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)noneVariantIdentifier, 2), GetBuiltInTypeReference(DefId.UInt16))],
                                         field
                                     );
-                                }
+                                },
+                                new LoweredConcreteTypeReference(DefId.Option, [
+                                    new LoweredConcreteTypeReference(DefId.RawPointer, [])
+                                ])
                             ),
                         ],
                         destination);
@@ -1688,7 +1708,8 @@ public partial class ProgramAbseil
                                 "FunctionReference",
                                 new FunctionPointerConstant(
                                     GetFunctionReference(fn)
-                                )
+                                ),
+                                GetBuiltInTypeReference(DefId.MethodPointer)
                             ),
                             new CreateObjectField(
                                 "FunctionParameter",
@@ -1698,10 +1719,13 @@ public partial class ProgramAbseil
                                             new LoweredConcreteTypeReference(DefId.RawPointer, [])
                                         ]),
                                         "None",
-                                        [new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)noneVariantIdentifier, 2))],
+                                        [new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)noneVariantIdentifier, 2), GetBuiltInTypeReference(DefId.UInt16))],
                                         field
                                     );
-                                }
+                                },
+                                new LoweredConcreteTypeReference(DefId.Option, [
+                                    new LoweredConcreteTypeReference(DefId.RawPointer, [])
+                                ])
                             )
                         ],
                         destination);
@@ -1799,7 +1823,7 @@ public partial class ProgramAbseil
                         ClassVariantName,
                         [
                             new CreateObjectField("FunctionReference", new FunctionPointerConstant(
-                                GetFunctionReference(fn))),
+                                GetFunctionReference(fn)), GetBuiltInTypeReference(DefId.UInt16)),
                             new CreateObjectField(
                                 "FunctionParameter",
                                 field => {
@@ -1809,12 +1833,16 @@ public partial class ProgramAbseil
                                         ]),
                                         "Some",
                                         [
-                                            new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)someVariantIdentifier, 2)),
-                                            new CreateObjectField("Item0", ownerResult.ToOperand())
+                                            new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)someVariantIdentifier, 2), GetBuiltInTypeReference(DefId.UInt16)),
+                                            new CreateObjectField("Item0", ownerResult.ToOperand(), GetBuiltInTypeReference(DefId.RawPointer))
                                         ],
                                         field
                                     );
-                                })
+                                },
+                                new LoweredConcreteTypeReference(DefId.Option, [
+                                    new LoweredConcreteTypeReference(DefId.RawPointer, [])
+                                ])
+                            )
                         ],
                         destination);
 
@@ -1837,36 +1865,40 @@ public partial class ProgramAbseil
             typeReference,
             ClassVariantName,
             objectInitializerExpression.ObjectInitializer.FieldInitializers.Select(x =>
-                new CreateObjectField(x.FieldName.StringValue, x.Value)),
+                new CreateObjectField(x.FieldName.StringValue, x.Value.NotNull().Value, GetTypeReference(x.Value.NotNull().DestinationType.NotNull()))),
             destination);
     }
 
     private sealed class CreateObjectField
     {
         public string FieldName { get; }
+        public ILoweredTypeReference FieldType { get; }
         public IExpression? Expression { get; }
         public IOperand? Operand { get; }
         public Action<IPlace>? FieldAssignment { get; }
 
-        public CreateObjectField(string fieldName, IExpression? expression)
+        public CreateObjectField(string fieldName, IExpression? expression, ILoweredTypeReference fieldType)
         {
             FieldName = fieldName;
             Expression = expression;
+            FieldType = fieldType;
             Operand = null;
             FieldAssignment = null;
         }
 
-        public CreateObjectField(string fieldName, IOperand operand)
+        public CreateObjectField(string fieldName, IOperand operand, ILoweredTypeReference fieldType)
         {
             FieldName = fieldName;
             Operand = operand;
+            FieldType = fieldType;
             Expression = null;
             FieldAssignment = null;
         }
 
-        public CreateObjectField(string fieldName, Action<IPlace> fieldAssignment)
+        public CreateObjectField(string fieldName, Action<IPlace> fieldAssignment, ILoweredTypeReference fieldType)
         {
             FieldName = fieldName;
+            FieldType = fieldType;
             Operand = null;
             Expression = null;
             FieldAssignment = fieldAssignment;
@@ -1954,7 +1986,7 @@ public partial class ProgramAbseil
             var field = new Field(destination, createObjectField.FieldName, variantName);
             if (createObjectField.Expression is { } expression)
             {
-                LowerExpression(expression, field);
+                LowerExpression(expression, field, createObjectField.FieldType);
             }
             else if (createObjectField.Operand is { } operand)
             {
@@ -1983,7 +2015,7 @@ public partial class ProgramAbseil
         return CreateObject(
             typeReference,
             ClassVariantName,
-            tupleExpression.Values.Select((x, i) => new CreateObjectField(TupleElementName((uint)i), x)),
+            tupleExpression.Values.Select((x, i) => new CreateObjectField(TupleElementName((uint)i), x.Value, GetTypeReference(x.DestinationType.NotNull()))),
             destination);
     }
 
@@ -2071,7 +2103,7 @@ public partial class ProgramAbseil
         if (e.MethodCall.Method.ResolvedType is TypeChecker.InstantiatedClass { Signature.Id: var resolvedTypeId }
             && resolvedTypeId == DefId.MethodPointer)
         {
-            functionReference = new MethodPointerFunctionReference(LowerExpression(e.MethodCall.Method, destination: null).ToOperand());
+            functionReference = new MethodPointerFunctionReference(LowerExpression(e.MethodCall.Method, destination: null, destinationType: null).ToOperand());
 
             arguments.AddRange(originalArguments);
 
@@ -2087,7 +2119,7 @@ public partial class ProgramAbseil
         // calling function object instead of normal function
         if (instantiatedFunction is null)
         {
-            var functionObjectResult = LowerExpression(e.MethodCall.Method, destination: null);
+            var functionObjectResult = LowerExpression(e.MethodCall.Method, destination: null, destinationType: null);
 
             var methodType = GetConcreteTypeReference(GetTypeReference(e.MethodCall.Method.ResolvedType.NotNull()));
 
@@ -2117,7 +2149,7 @@ public partial class ProgramAbseil
 
         if (e.MethodCall.Method is MemberAccessExpression memberAccess)
         {
-            var ownerType = memberAccess.MemberAccess.Owner.ResolvedType.NotNull();
+            var ownerType = memberAccess.MemberAccess.Owner.ValueType.NotNull();
             var owner = LowerExpression(memberAccess.MemberAccess.Owner, null);
             if (GetTypeReferenceBoxedType(ownerType) == BoxType.NotBoxed)
             {
@@ -2358,7 +2390,7 @@ public partial class ProgramAbseil
         foreach (var innerExpression in blockExpression.Block.Expressions)
         {
             IPlace? localDestination = null;
-            if (innerExpression is GrabExpression)
+            if (innerExpression.Value is GrabExpression)
             {
                 localDestination = destination;
             }
@@ -2374,7 +2406,7 @@ public partial class ProgramAbseil
 
     private IExpressionResult LowerFallOut(IExpression operand, IPlace? destination)
     {
-        var value = LowerExpression(operand, destination: null);
+        var value = LowerExpression(operand, destination: null, destinationType: null);
 
         var type = GetTypeReference(operand.ResolvedType.NotNull());
         var resultValuePlace = ExpressionResultIntoPlace(value, type);
@@ -2433,15 +2465,15 @@ public partial class ProgramAbseil
     {
         if (unaryOperatorExpression.UnaryOperator.OperatorType == UnaryOperatorType.FallOut)
         {
-            return LowerFallOut(unaryOperatorExpression.UnaryOperator.Operand.NotNull(), destination);
+            return LowerFallOut(unaryOperatorExpression.UnaryOperator.Operand.NotNull().Value, destination);
         }
         if (unaryOperatorExpression.UnaryOperator.OperatorType == UnaryOperatorType.Decrement)
         {
-            return LowerDecrement(unaryOperatorExpression.UnaryOperator.Operand.NotNull(), destination);
+            return LowerDecrement(unaryOperatorExpression.UnaryOperator.Operand.NotNull().Value, destination);
         }
         if (unaryOperatorExpression.UnaryOperator.OperatorType == UnaryOperatorType.Increment)
         {
-            return LowerIncrement(unaryOperatorExpression.UnaryOperator.Operand.NotNull(), destination);
+            return LowerIncrement(unaryOperatorExpression.UnaryOperator.Operand.NotNull().Value, destination);
         }
 
         var valueOperand = LowerExpression(unaryOperatorExpression.UnaryOperator.Operand.NotNull(), destination: null).NotNull();
@@ -2484,7 +2516,7 @@ public partial class ProgramAbseil
             ? (IOperand)new IntConstant(1, ByteSize: size)
             : new UIntConstant(1, ByteSize: size);
 
-        var operandResult = LowerExpression(operand, destination: null);
+        var operandResult = LowerExpression(operand, destination: null, destinationType: null);
 
         if (destination is null)
         {
@@ -2534,7 +2566,7 @@ public partial class ProgramAbseil
             ? (IOperand)new IntConstant(1, ByteSize: size)
             : new UIntConstant(1, ByteSize: size);
 
-        var operandResult = LowerExpression(operand, destination: null);
+        var operandResult = LowerExpression(operand, destination: null, destinationType: null);
 
         if (destination is null)
         {
@@ -2638,7 +2670,7 @@ public partial class ProgramAbseil
             {
                 new ("FunctionReference",
                     new FunctionPointerConstant(
-                        GetFunctionReference(innerFn)))
+                        GetFunctionReference(innerFn)), GetBuiltInTypeReference(DefId.MethodPointer))
             };
 
             var currentInstanceBoxed = _currentFunction.NotNull().LoweredMethod.InstanceBoxed;
@@ -2669,12 +2701,15 @@ public partial class ProgramAbseil
                                 ]),
                                 "Some",
                                 [
-                                    new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)someVariantIdentifier, 2)),
-                                    new CreateObjectField("Item0", new Copy(new Local(localName)))
+                                    new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)someVariantIdentifier, 2), GetBuiltInTypeReference(DefId.UInt16)),
+                                    new CreateObjectField("Item0", new Copy(new Local(localName)), GetBuiltInTypeReference(DefId.RawPointer))
                                 ],
                                 field
                             );
-                        }));
+                        },
+                        new LoweredConcreteTypeReference(DefId.Option, [
+                            new LoweredConcreteTypeReference(DefId.RawPointer, [])
+                        ])));
             }
             else if (innerFn is { IsStatic: false, OwnerType: not null })
             {
@@ -2691,12 +2726,16 @@ public partial class ProgramAbseil
                             ]),
                             "Some",
                             [
-                                new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)someVariantIdentifier, 2)),
-                                new CreateObjectField("Item0", new Copy(new Local(ParameterLocalName(0))))
+                                new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)someVariantIdentifier, 2), GetBuiltInTypeReference(DefId.UInt16)),
+                                new CreateObjectField("Item0", new Copy(new Local(ParameterLocalName(0))), GetBuiltInTypeReference(DefId.RawPointer))
                             ],
                             field
                         );
-                    }));
+                    },
+                    new LoweredConcreteTypeReference(DefId.Option, [
+                        new LoweredConcreteTypeReference(DefId.RawPointer, [])
+                    ])
+                ));
             }
             else
             {
@@ -2711,10 +2750,14 @@ public partial class ProgramAbseil
                                 new LoweredConcreteTypeReference(DefId.RawPointer, [])
                             ]),
                             "None",
-                            [new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)noneVariantIdentifier, 2))],
+                            [new CreateObjectField(VariantIdentifierFieldName, new UIntConstant((ulong)noneVariantIdentifier, 2), GetBuiltInTypeReference(DefId.UInt16))],
                             field
                         );
-                    }));
+                    },
+                    new LoweredConcreteTypeReference(DefId.Option, [
+                        new LoweredConcreteTypeReference(DefId.RawPointer, [])
+                    ])
+                ));
             }
 
             return CreateObject(

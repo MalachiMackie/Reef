@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Reef.Core.Expressions;
 using Reef.Core.LoweredExpressions;
 using Reef.Core.TypeChecking;
 
@@ -201,7 +202,7 @@ public partial class ProgramAbseil
         basicBlocks.Add(new BasicBlock(
             new BasicBlockId("bb0"),
             [],
-            new MethodCall(
+            new LoweredExpressions.MethodCall(
                 functionObjectCallMethod,
                 [
                     new Copy(new Local(ParameterLocalName(0))),
@@ -266,7 +267,7 @@ public partial class ProgramAbseil
         basicBlocks.Add(new BasicBlock(
             new BasicBlockId("bb0"),
             [],
-            new MethodCall(
+            new LoweredExpressions.MethodCall(
                 new LoweredFunctionReference(
                     DefId.Allocate, []),
                 [new SizeOf(BoxedValueType(loweredMethod.ParameterLocals[0].Type))],
@@ -429,7 +430,7 @@ public partial class ProgramAbseil
             var boolType = TypeChecker.InstantiatedClass.Create(boolSignature, [], boolSignature.Boxed, u64Type);
             var printStringSignature = _modules[DefId.PrintString.ModuleId].Functions
                 .First(x => x.Signature.NotNull().Id == DefId.PrintString).Signature.NotNull();
-            var printu32Signature = _modules[DefId.PrintU32.ModuleId].Functions
+            var printU32Signature = _modules[DefId.PrintU32.ModuleId].Functions
                 .First(x => x.Signature.NotNull().Id == DefId.PrintU32).Signature.NotNull();
             var functionObject1Signature = _modules[DefId.FunctionObject(1).ModuleId].Classes.First(x =>
                 x.Signature.NotNull().Id == DefId.FunctionObject(1)).Signature.NotNull();
@@ -542,7 +543,7 @@ public partial class ProgramAbseil
             {
                 ResolvedType = new TypeChecker.FunctionObject(
                                 [new TypeChecker.FunctionParameter(u32Type, false)], unitType, false, true),
-                FunctionInstantiation = new TypeChecker.InstantiatedFunction(null, printu32Signature, [], u64Type)
+                FunctionInstantiation = new TypeChecker.InstantiatedFunction(null, printU32Signature, [], u64Type)
             };
 
             var catch_unwind_instantiated_function = new TypeChecker.InstantiatedFunction(null, catchUnwindSignature, [], u64Type);
@@ -582,7 +583,7 @@ public partial class ProgramAbseil
                         passedCountVariable.Name,
                         new Expressions.MutabilityModifier(Token.Mut(SourceSpan.Default)),
                         null,
-                        U32LiteralExpression(0)
+                        U32LiteralExpression(0).AsValue(passedCountVariable.Type)
                     ){Variable = passedCountVariable},
                     SourceRange.Default
                 ) {
@@ -593,18 +594,18 @@ public partial class ProgramAbseil
                         failedCountVariable.Name,
                         new Expressions.MutabilityModifier(Token.Mut(SourceSpan.Default)),
                         null,
-                        U32LiteralExpression(0)
+                        U32LiteralExpression(0).AsValue(failedCountVariable.Type)
                     ){Variable = failedCountVariable},
                     SourceRange.Default
                 ) {
                     ResolvedType = unitType,
                 },
-                ..testFunctions.SelectMany(testFunction => new Expressions.IExpression[]
+                ..testFunctions.SelectMany(testFunction => new IExpression[]
                     {
                         new Expressions.MethodCallExpression(
                             new Expressions.MethodCall(
                                 printStringMethodExpression,
-                                [StringLiteralExpression($"{testFunction.Id.FullName} - ")]
+                                [StringLiteralExpression($"{testFunction.Id.FullName} - ").AsValue(stringType)]
                             ),
                             SourceRange.Default
                         )
@@ -633,13 +634,13 @@ public partial class ProgramAbseil
                                                     FunctionInstantiation =
                                                         new TypeChecker.InstantiatedFunction(null, testFunction, [], u64Type),
                                                     ResolvedType = new TypeChecker.FunctionObject([], unitType, false, true)
-                                                }
+                                                }.AsValue(catchUnwindSignature.Parameters.Single().Value.Type)
                                             ]
                                         ),
                                         SourceRange.Default
                                     ) {
                                         ResolvedType = resultUnitUnitType
-                                    },
+                                    }.AsValue(resultUnitUnitType),
                                     new UnionVariantPattern(
                                         new NamedTypeIdentifier(
                                             Token.Identifier("result", SourceSpan.Default),
@@ -660,76 +661,76 @@ public partial class ProgramAbseil
                                     SourceRange.Default
                                 ) {
                                     ResolvedType = boolType
-                                },
+                                }.AsValue(boolType),
                                 Body: new Expressions.BlockExpression(
                                     new Expressions.Block(
                                         [
                                             new Expressions.BinaryOperatorExpression(new Expressions.BinaryOperator(
                                                 Expressions.BinaryOperatorType.ValueAssignment,
-                                                VariableAccessExpression(failedCountVariable),
+                                                VariableAccessExpression(failedCountVariable).AsValue(null),
                                                 new Expressions.BinaryOperatorExpression(new Expressions.BinaryOperator(
                                                     Expressions.BinaryOperatorType.Plus,
-                                                    VariableAccessExpression(failedCountVariable),
-                                                    U32LiteralExpression(1),
+                                                    VariableAccessExpression(failedCountVariable).AsValue(u32Type),
+                                                    U32LiteralExpression(1).AsValue(u32Type),
                                                     Token.Plus(SourceSpan.Default)
                                                 )) {
                                                     ResolvedType = u32Type
-                                                },
+                                                }.AsValue(u32Type),
                                                 Token.Equals(SourceSpan.Default)
                                             )) {
                                                 ResolvedType = unitType
-                                            },
+                                            }.AsValue(null),
                                             new Expressions.MethodCallExpression(
                                                 new Expressions.MethodCall(
                                                     printStringMethodExpression,
-                                                    [StringLiteralExpression("Failed\n")]
+                                                    [StringLiteralExpression("Failed\n").AsValue(stringType)]
                                                 ),
                                                 SourceRange.Default
                                             )
                                             {
                                                 ResolvedType = unitType
-                                            }
+                                            }.AsValue(null)
                                         ],
                                         [], []
                                     ),
                                     SourceRange.Default) {
                                         ResolvedType = unitType
-                                    },
+                                    }.AsValue(null),
                                 ElseIfs: [],
                                 ElseBody: new Expressions.BlockExpression(
                                     new Expressions.Block(
                                         [
                                             new Expressions.BinaryOperatorExpression(new Expressions.BinaryOperator(
                                                 Expressions.BinaryOperatorType.ValueAssignment,
-                                                VariableAccessExpression(passedCountVariable),
+                                                VariableAccessExpression(passedCountVariable).AsValue(null),
                                                 new Expressions.BinaryOperatorExpression(new Expressions.BinaryOperator(
                                                     Expressions.BinaryOperatorType.Plus,
-                                                    VariableAccessExpression(passedCountVariable),
-                                                    U32LiteralExpression(1),
+                                                    VariableAccessExpression(passedCountVariable).AsValue(u32Type),
+                                                    U32LiteralExpression(1).AsValue(u32Type),
                                                     Token.Plus(SourceSpan.Default)
                                                 )) {
                                                     ResolvedType = u32Type
-                                                },
+                                                }.AsValue(u32Type),
                                                 Token.Equals(SourceSpan.Default)
                                             )) {
                                                 ResolvedType = unitType
-                                            },
+                                            }.AsValue(null),
                                             new Expressions.MethodCallExpression(
                                                 new Expressions.MethodCall(
                                                     printStringMethodExpression,
-                                                    [StringLiteralExpression("Passed\n")]
+                                                    [StringLiteralExpression("Passed\n").AsValue(stringType)]
                                                 ),
                                                 SourceRange.Default
                                             )
                                             {
                                                 ResolvedType = unitType
-                                            }
+                                            }.AsValue(null)
                                         ],
                                         [], []
                                     ),
                                     SourceRange.Default) {
                                         ResolvedType = unitType
-                                    }
+                                    }.AsValue(null)
                             ),
                             SourceRange.Default
                         )
@@ -737,7 +738,7 @@ public partial class ProgramAbseil
                 new Expressions.MethodCallExpression(
                     new Expressions.MethodCall(
                         printStringMethodExpression,
-                        [StringLiteralExpression("\nSummary:\nTotal: ")]
+                        [StringLiteralExpression("\nSummary:\nTotal: ").AsValue(stringType)]
                     ),
                     SourceRange.Default
                 )
@@ -750,12 +751,12 @@ public partial class ProgramAbseil
                         [
                             new Expressions.BinaryOperatorExpression(new Expressions.BinaryOperator(
                                 Expressions.BinaryOperatorType.Plus,
-                                VariableAccessExpression(passedCountVariable),
-                                VariableAccessExpression(failedCountVariable),
+                                VariableAccessExpression(passedCountVariable).AsValue(u32Type),
+                                VariableAccessExpression(failedCountVariable).AsValue(u32Type),
                                 Token.Plus(SourceSpan.Default)
                             )) {
                                 ResolvedType = u32Type
-                            }
+                            }.AsValue(u32Type)
                         ]
                     ),
                     SourceRange.Default
@@ -766,7 +767,7 @@ public partial class ProgramAbseil
                 new Expressions.MethodCallExpression(
                     new Expressions.MethodCall(
                         printStringMethodExpression,
-                        [StringLiteralExpression(", Passed: ")]
+                        [StringLiteralExpression(", Passed: ").AsValue(stringType)]
                     ),
                     SourceRange.Default
                 )
@@ -776,7 +777,7 @@ public partial class ProgramAbseil
                 new Expressions.MethodCallExpression(
                     new Expressions.MethodCall(
                         printU32MethodExpression,
-                        [VariableAccessExpression(passedCountVariable)]
+                        [VariableAccessExpression(passedCountVariable).AsValue(u32Type)]
                     ),
                     SourceRange.Default
                 )
@@ -786,7 +787,7 @@ public partial class ProgramAbseil
                 new Expressions.MethodCallExpression(
                     new Expressions.MethodCall(
                         printStringMethodExpression,
-                        [StringLiteralExpression(", Failed: ")]
+                        [StringLiteralExpression(", Failed: ").AsValue(stringType)]
                     ),
                     SourceRange.Default
                 )
@@ -796,7 +797,7 @@ public partial class ProgramAbseil
                 new Expressions.MethodCallExpression(
                     new Expressions.MethodCall(
                         printU32MethodExpression,
-                        [VariableAccessExpression(failedCountVariable)]
+                        [VariableAccessExpression(failedCountVariable).AsValue(u32Type)]
                     ),
                     SourceRange.Default
                 )
@@ -891,7 +892,7 @@ public partial class ProgramAbseil
 
         foreach (var expression in expressions)
         {
-            LowerExpression(expression, destination: null);
+            LowerExpression(expression, destination: null, destinationType: null);
         }
 
         TerminateBasicBlocks();
@@ -921,7 +922,7 @@ public partial class ProgramAbseil
                         }
                         break;
                     }
-                case MethodCall methodCall:
+                case LoweredExpressions.MethodCall methodCall:
                     {
                         if (methodCall.GoToAfter.Id == TempReturnBasicBlockId)
                         {
@@ -986,7 +987,7 @@ public partial class ProgramAbseil
                 _basicBlocks = [new BasicBlock(new BasicBlockId("bb0"), _basicBlockStatements)];
                 _locals = [];
 
-                LowerExpression(x.StaticInitializer.NotNull(), destination: new Local(ReturnValueLocalName));
+                LowerExpression(x.StaticInitializer.NotNull(), destination: new Local(ReturnValueLocalName), destinationType: GetTypeReference(x.Type));
 
                 TerminateBasicBlocks();
 
@@ -1136,7 +1137,7 @@ public partial class ProgramAbseil
                     new BasicBlock(
                             new BasicBlockId("bb0"),
                             [],
-                            new MethodCall(
+                            new LoweredExpressions.MethodCall(
                                 new LoweredFunctionReference(DefId.Allocate, []),
                                 [new SizeOf(BoxedValueType(unionTypeReference))],
                                 new Local(ReturnValueLocalName),
@@ -1438,7 +1439,7 @@ public partial class ProgramAbseil
             basicBlocks.Add(new BasicBlock(
                 new BasicBlockId("bb0"),
                 [],
-                new MethodCall(
+                new LoweredExpressions.MethodCall(
                     new LoweredFunctionReference(DefId.Allocate, []),
                     [new SizeOf(BoxedValueType(localsTypeReference))],
                     new Local(LocalsObjectLocalName),
